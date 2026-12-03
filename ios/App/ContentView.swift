@@ -19,16 +19,11 @@ final class PopinVRSessionModel: ObservableObject {
     func start() {
         guard tracker == nil else { return }
         errorMessage = nil
-        guard let modelPath = Bundle.main.path(
-            forResource: "hand_landmarker",
-            ofType: "task",
-            inDirectory: "Models"
-        ) else {
-            errorMessage = "手の認識モデルがアプリ内にありません。モデルを取得して再ビルドしてください。"
-            return
-        }
-
-        let newTracker = PopinVRTracking(modelPath: modelPath, imageOrientation: .up)
+        let newTracker = PopinVRTracking()
+        newTracker.imageOrientation = .right
+        newTracker.useLiDARDepth = false
+        newTracker.maximumHands = 2
+        newTracker.handDetectionRate = 24
         newTracker.onPose = { [weak self] pose in
             Task { @MainActor in
                 self?.headPose = pose
@@ -38,7 +33,7 @@ final class PopinVRSessionModel: ObservableObject {
         newTracker.onFrame = { [weak self] frame in
             Task { @MainActor in
                 self?.handCount = frame.hands.count
-                self?.jointCount = frame.hands.reduce(0) { $0 + $1.joints.count }
+                self?.jointCount = frame.openXRHands.reduce(0) { $0 + $1.joints.count }
                 self?.trackingFrame = frame
             }
         }
