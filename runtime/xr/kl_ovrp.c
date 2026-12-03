@@ -5116,8 +5116,8 @@ void kl_ovrp_clear_hand_skeleton(int hand) {
 
 void kl_ovrp_clear_hand_pose(int hand) {
     if ((unsigned)hand > 1) return;
+    // Controller-node validity is independent from Vision hand-skeleton validity.
     __atomic_store_n(&g_hand_set[hand], 0, __ATOMIC_RELEASE);
-    kl_ovrp_clear_hand_skeleton(hand);
 }
 
 // Buttons/touches are ovrpButton/ovrpTouch bit values straight from the
