@@ -153,6 +153,18 @@ int kl_ovrp_head_predict_delta(double time_s, float *quat4, float *pos3);
 void kl_ovrp_set_hand_pose(int hand, float px, float py, float pz,
                            float qx, float qy, float qz, float qw);
 
+// Native hand skeleton seam: 26 OpenXR joints per hand. Arrays are packed as
+// positions[26*3], orientations[26*4] (x,y,z,w), radii[26], confidence[26].
+// Positions are in the same tracking space as kl_ovrp_set_hand_pose.
+#define KL_OVRP_HAND_JOINT_COUNT 26
+void kl_ovrp_set_hand_skeleton(int hand, const float *positions,
+                               const float *orientations, const float *radii,
+                               const float *confidence, int joint_count);
+int kl_ovrp_get_hand_skeleton(int hand, float *positions,
+                              float *orientations, float *radii,
+                              float *confidence);
+void kl_ovrp_clear_hand_skeleton(int hand);
+
 // ...and the same pose WITH its motion. ovrpPoseStatef carries velocity and
 // angular velocity beside the pose (kl_ovrp.c documents the layout), libunity
 // copies both into the XR node state, and Unity hands them to managed code as
