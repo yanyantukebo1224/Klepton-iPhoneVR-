@@ -9,6 +9,7 @@ on:
   push:
     branches:
       - ios/popinvr-tracking-foundation
+      - ios/olfx-vision-hand-solver
   pull_request:
     paths:
       - "ios/**"
