@@ -192,7 +192,7 @@ final class PopinVRControllerManager {
                 if pad.buttonOptions?.isPressed == true { buttons |= 0x00200000 }
             } else if let micro {
                 if micro.buttonA.isPressed { buttons |= 0x00000001 }
-                if micro.buttonX?.isPressed == true { buttons |= 0x00000100 }
+                if micro.buttonX.isPressed { buttons |= 0x00000100 }
                 stickX = micro.dpad.xAxis.value
                 stickY = micro.dpad.yAxis.value
             }
