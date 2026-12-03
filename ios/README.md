@@ -52,8 +52,8 @@ bash build_app.sh
 This produces an unsigned IPA at `ios/build/PopinVR-unsigned.ipa`; it must be
 signed with your own iOS signing workflow before installation. The preview is
 an engineering build, not yet a finished headset runtime: lens calibration,
-full MR presentation, and game-facing 26-joint delivery still require
-device-side validation and runtime integration.
+full MR presentation, actual guest boot, and device-side tracking validation
+remain outstanding.
 
 From the repository root, the guest runtime gates are:
 
@@ -83,8 +83,8 @@ xcodebuild -scheme PopinVRTracking -destination 'generic/platform=iOS' CODE_SIGN
 | Hand reconstruction | OLFX-style ray + bone-length solver, 26 OpenXR joints |
 | Absolute hand depth | Geometric estimate; optional LiDAR correction |
 | Stereo display | MetalKit / Metal, side-by-side eye viewports |
-| Lens correction | Metal post-process pass, per-eye calibration |
-| MR background | ARKit camera frames composited by Metal |
+| Lens correction | Planned Metal post-process pass and per-eye calibration |
+| MR background | Planned ARKit camera-frame composition |
 | Android guest ABI | Existing Klepton JNI / Bionic / NDK compatibility layer |
 | Quest XR ABI | Existing OVRPlugin and OpenXR replacement layers |
 | Guest loader | Shared Klepton ELF image loader; iOS execution policy remains a separate validation gate |
@@ -130,11 +130,22 @@ The iOS OpenXR runtime advertises `XR_EXT_hand_tracking` and implements
 requested reference space. Joint velocity output is not yet supplied, and
 the requested display time is not yet predicted for hand joints.
 
+The OVRPlugin replacement now exposes native hand-tracking enabled state,
+legacy `ovrp_GetHandState`, and legacy `ovrp_GetSkeleton` using the measured
+Vision skeleton. The newer `GetHandState2` / `GetSkeleton2` ABI variants
+remain unsupported until their exact layouts are verified. Joy-Con/GameController
+pose and button state use a separate Touch-node input path, with motion
+orientation calibrated against the tracked wrist position.
+
 ## Remaining milestones
 
-1. Connect the 26-joint samples to the game-facing OpenXR/OVR input ABI.
-2. Validate hand identity, orientation, scale, and latency on a physical iPhone.
-3. Add lens distortion/IPD calibration and a passthrough MR mode.
-4. Prove a small Android ARM64 guest can boot inside the iOS app before trying
-   large Quest titles.
-5. Validate frame rate, thermals, memory use, and tracking stability on iPhone 16e.
+1. Complete a successful Xcode/CI build and resolve any platform-specific
+   compiler or linker errors.
+2. Validate the Metal guest-eye path with an actual ANGLE/MoltenVK guest frame.
+3. Verify OVRPlugin hand state/skeleton and OpenXR hand joints in real Unity and
+   OpenXR titles, including confidence, scale, and tracking-loss transitions.
+4. Validate Joy-Con L/R discovery, independent motion, buttons, triggers,
+   thumbsticks, and hand/controller coexistence.
+5. Add calibrated lens distortion, IPD adjustment, and passthrough MR.
+6. Prove the Android ARM64 guest loader and boot path on a physical iPhone.
+7. Measure frame rate, thermals, memory use, and tracking latency on iPhone 16e.
