@@ -1,6 +1,7 @@
 import ARKit
 import CoreVideo
 import Foundation
+import ImageIO
 import QuartzCore
 import Vision
 import simd
