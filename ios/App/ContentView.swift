@@ -128,6 +128,8 @@ struct ContentView: View {
                     )
                 }
                 .preferredColorScheme(.dark)
+                .statusBarHidden(true)
+                .persistentSystemOverlays(.hidden)
             }
             .sheet(isPresented: $showSettings) {
                 settingsSheet
