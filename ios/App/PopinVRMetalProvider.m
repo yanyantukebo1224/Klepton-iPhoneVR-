@@ -36,10 +36,13 @@ static int PopinVRProvideEyeTexture(int eye, int stage, int width, int height,
 
     @synchronized ([NSObject class]) {
         if (!gPopinVREyeTextures) gPopinVREyeTextures = [NSMutableDictionary dictionary];
-        NSString *key = [NSString stringWithFormat:@"%d:%d:%d:%d:%u",
-                         eye, stage, width, height, internalFormat];
+        // One cache slot per eye/stage. A guest may resize its swapchain during
+        // loading; replacing the slot releases the old provider reference after
+        // ANGLE drops its EGLImage, instead of retaining every old resolution.
+        NSString *key = [NSString stringWithFormat:@"%d:%d", eye, stage];
         id<MTLTexture> texture = gPopinVREyeTextures[key];
-        if (!texture) {
+        if (!texture || texture.width != (NSUInteger)width ||
+            texture.height != (NSUInteger)height || texture.pixelFormat != format) {
             MTLTextureDescriptor *descriptor =
                 [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
                                                                     width:width
