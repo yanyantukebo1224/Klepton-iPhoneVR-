@@ -93,6 +93,43 @@ The current upstream Klepton app frontend uses Compositor Services on visionOS.
 That frontend cannot simply be compiled for iOS. PopinVR uses a dedicated iOS
 frontend while reusing platform-neutral runtime and XR compatibility code.
 
+## iPhone VR display and runtime bindings
+
+The iOS app now has a native Metal side-by-side display path. Each eye uses
+its own ARKit head transform and IPD offset. When Klepton has a live eye
+swapchain, the renderer samples the actual guest MTLTexture registered through
+`kl_glfb_eye_mtl_texture`; before the first guest frame it shows a procedural
+stereo grid so a black screen is distinguishable from a missing game frame.
+
+The ANGLE Metal eye-texture provider allocates textures on ANGLE's own
+`MTLDevice` (not an unrelated default device), preserving the
+`EGL_METAL_TEXTURE_ANGLE` interop contract. Vulkan eye images continue to use
+the runtime's direct Metal texture registration path. This is the display
+transport foundation; optical lens distortion calibration, late-latching /
+timewarp on the iPhone display, and passthrough composition remain separate
+milestones.
+
+### VR-mode controls
+
+- VR mode starts ARKit tracking when the viewer is opened.
+- No FPS, startup text, or diagnostic overlay is shown during normal viewing.
+- A three-finger tap toggles the debug HUD. It contains tracking state, hand
+  count, joint count, and an exit button. A second three-finger tap hides it.
+
+### OVRPlugin and OpenXR input contract
+
+The Swift frontend publishes head pose through `kl_ovrp_set_head_pose`.
+Vision hand data is sent as 26 joints per hand through the new
+`kl_ovrp_set_hand_skeleton` seam. Physical controller poses and button/axis
+state remain a separate OVRPlugin Touch-node channel; hand landmarks do not
+overwrite a Joy-Con/controller pose.
+
+The iOS OpenXR runtime advertises `XR_EXT_hand_tracking` and implements
+`xrCreateHandTrackerEXT`, `xrDestroyHandTrackerEXT`, and
+`xrLocateHandJointsEXT`. It returns the default 26-joint layout in the
+requested reference space. Joint velocity output is not yet supplied, and
+the requested display time is not yet predicted for hand joints.
+
 ## Remaining milestones
 
 1. Connect the 26-joint samples to the game-facing OpenXR/OVR input ABI.
