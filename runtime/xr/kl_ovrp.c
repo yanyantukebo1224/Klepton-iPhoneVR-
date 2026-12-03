@@ -5062,6 +5062,15 @@ typedef struct {
 } klovrp_hand_skeleton;
 static klovrp_hand_skeleton g_hand_skeleton[2];
 static pthread_mutex_t g_hand_skeleton_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_hand_tracking_enabled;
+
+void kl_ovrp_set_hand_tracking_enabled(int enabled) {
+    __atomic_store_n(&g_hand_tracking_enabled, enabled ? 1 : 0, __ATOMIC_RELEASE);
+}
+
+int kl_ovrp_hand_tracking_enabled(void) {
+    return __atomic_load_n(&g_hand_tracking_enabled, __ATOMIC_ACQUIRE) ? 1 : 0;
+}
 
 void kl_ovrp_set_hand_skeleton(int hand, const float *positions,
                                const float *orientations, const float *radii,
