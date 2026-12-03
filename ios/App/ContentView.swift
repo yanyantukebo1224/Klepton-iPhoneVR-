@@ -56,6 +56,7 @@ final class PopinVRSessionModel: ObservableObject {
     }
 
     func stop() {
+        PopinVRRuntimeBridge.clearAllHands()
         tracker?.stop()
         tracker = nil
         isRunning = false
@@ -267,11 +268,12 @@ struct ContentView: View {
                 .background(model.isRunning ? Color.orange.opacity(0.8) : Color.cyan.opacity(0.85), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             }
             Button {
+                if !model.isRunning { model.start() }
                 showViewer = true
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "rectangle.split.2x1")
-                    Text("ステレオビューアを開く")
+                    Text("VRモードを起動")
                 }
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.86))
