@@ -6,6 +6,10 @@ import simd
 /// All poses are published in the ARKit world tracking frame; kl_ovrp applies
 /// its tracking-origin convention once, consistently, to head and hand data.
 enum PopinVRRuntimeBridge {
+    static func installMetalProvider() {
+        popinvrInstallMetalEyeProvider()
+    }
+
     static func publish(head: PopinVRHeadPose) {
         let transform = head.cameraTransform
         let p = transform.columns.3
@@ -89,3 +93,6 @@ private func klSetHandSkeleton(
 
 @_silgen_name("kl_ovrp_clear_hand_pose")
 private func klClearHandPose(_ hand: Int32)
+
+@_silgen_name("popinvr_install_mtl_eye_provider")
+private func popinvrInstallMetalEyeProvider()
