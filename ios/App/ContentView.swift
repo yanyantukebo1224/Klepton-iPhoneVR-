@@ -10,16 +10,22 @@ final class PopinVRSessionModel: ObservableObject {
     @Published var trackingState = "待機中"
     @Published var handCount = 0
     @Published var jointCount = 0
+    @Published var controllerCount = 0
     @Published var trackingFrame: PopinVRTrackingFrame?
     @Published var errorMessage: String?
     @Published var isRunning = false
 
     private var tracker: PopinVRTracking?
+    private let controllerManager = PopinVRControllerManager()
 
     func start() {
         guard tracker == nil else { return }
         errorMessage = nil
         PopinVRRuntimeBridge.installMetalProvider()
+        controllerManager.onControllerCountChanged = { [weak self] count in
+            self?.controllerCount = count
+        }
+        controllerManager.start()
         let newTracker = PopinVRTracking()
         newTracker.imageOrientation = .right
         newTracker.useLiDARDepth = false
@@ -38,6 +44,7 @@ final class PopinVRSessionModel: ObservableObject {
                 self?.jointCount = frame.openXRHands.reduce(0) { $0 + $1.joints.count }
                 self?.trackingFrame = frame
                 PopinVRRuntimeBridge.publish(hands: frame.openXRHands)
+                self?.controllerManager.updateHands(frame.openXRHands)
             }
         }
         newTracker.onError = { [weak self] error in
@@ -57,6 +64,7 @@ final class PopinVRSessionModel: ObservableObject {
     }
 
     func stop() {
+        controllerManager.stop()
         PopinVRRuntimeBridge.clearAllHands()
         tracker?.stop()
         tracker = nil
@@ -65,6 +73,7 @@ final class PopinVRSessionModel: ObservableObject {
         trackingFrame = nil
         handCount = 0
         jointCount = 0
+        controllerCount = 0
     }
 }
 
@@ -302,7 +311,8 @@ struct ContentView: View {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 moduleCard("ARKit", subtitle: "6DoF Head Pose", icon: "arkit", active: model.isRunning)
                 moduleCard("Vision", subtitle: "21 → 26 joints", icon: "hand.raised.fingers.spread.fill", active: model.isRunning)
-                moduleCard("Metal", subtitle: "Stereo Renderer", icon: "cube.transparent", active: true)
+                moduleCard("GameController", subtitle: "Joy-Con · \(model.controllerCount)", icon: "gamecontroller.fill", active: model.controllerCount > 0)
+                moduleCard("Metal", subtitle: "Stereo + Guest Eyes", icon: "cube.transparent", active: true)
                 moduleCard("MoltenVK", subtitle: vulkanProbeStatus == "接続済み" ? "Vulkan loaded" : "Embedded · lazy init", icon: "cpu", active: vulkanProbeStatus == "接続済み")
             }
         }
