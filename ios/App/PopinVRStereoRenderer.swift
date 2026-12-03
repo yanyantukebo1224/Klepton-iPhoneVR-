@@ -2,30 +2,30 @@ import MetalKit
 import simd
 import PopinVRTracking
 
-private struct PopinVRVertex {
-    var position: SIMD3<Float>
-    var color: SIMD3<Float>
+private struct PopinVRStereoUniforms {
+    var inverseViewProjection: simd_float4x4
+    var cameraPosition: SIMD4<Float>
+    var flags: SIMD4<UInt32>
 }
 
-private struct PopinVRUniforms {
-    var mvp: simd_float4x4
-}
-
-/// First device-viewer milestone: two eye viewports, ARKit head pose and
-/// calibrated eye separation. Lens distortion is intentionally a separate
-/// post-process milestone, not faked by warping the geometry.
+/// iPhone SBS compositor. It samples the live eye textures registered by
+/// Klepton's ANGLE/MoltenVK interop layer; the procedural grid is only a
+/// fallback before the guest has submitted a frame.
 final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
-    private let depthState: MTLDepthStencilState
-    private let vertexBuffer: MTLBuffer
-    private let indexBuffer: MTLBuffer
-    private let indexCount: Int
+    private let sampler: MTLSamplerState
+    private let fallbackTexture: MTLTexture
     private let poseLock = NSLock()
     private var cameraTransform = matrix_identity_float4x4
+    private var cachedSource: [UnsafeMutableRawPointer?] = [nil, nil]
+    private var cachedSlice: [Int] = [-1, -1]
+    private var cachedEyeTexture: [MTLTexture?] = [nil, nil]
     private let ipdMeters: Float = 0.064
     private let verticalFOV: Float = 90 * .pi / 180
+    private let nearPlane: Float = 0.03
+    private let farPlane: Float = 100
 
     init?(view: MTKView) {
         guard let device = view.device,
@@ -35,70 +35,40 @@ final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
               let fragmentFunction = library.makeFunction(name: "stereoFragment") else {
             return nil
         }
-
         self.device = device
         self.commandQueue = commandQueue
-
-        let vertices: [PopinVRVertex] = [
-            .init(position: [-0.5, -0.5, -0.5], color: [1.0, 0.25, 0.18]),
-            .init(position: [ 0.5, -0.5, -0.5], color: [1.0, 0.55, 0.18]),
-            .init(position: [ 0.5,  0.5, -0.5], color: [0.25, 0.75, 1.0]),
-            .init(position: [-0.5,  0.5, -0.5], color: [0.35, 1.0, 0.65]),
-            .init(position: [-0.5, -0.5,  0.5], color: [0.8, 0.3, 1.0]),
-            .init(position: [ 0.5, -0.5,  0.5], color: [1.0, 0.8, 0.2]),
-            .init(position: [ 0.5,  0.5,  0.5], color: [0.25, 1.0, 0.8]),
-            .init(position: [-0.5,  0.5,  0.5], color: [0.8, 0.9, 1.0])
-        ]
-        let indices: [UInt16] = [
-            0, 2, 1, 0, 3, 2,
-            4, 5, 6, 4, 6, 7,
-            0, 1, 5, 0, 5, 4,
-            2, 3, 7, 2, 7, 6,
-            1, 2, 6, 1, 6, 5,
-            3, 0, 4, 3, 4, 7
-        ]
-        guard let vertexBuffer = device.makeBuffer(
-            bytes: vertices,
-            length: MemoryLayout<PopinVRVertex>.stride * vertices.count
-        ), let indexBuffer = device.makeBuffer(
-            bytes: indices,
-            length: MemoryLayout<UInt16>.stride * indices.count
-        ) else {
-            return nil
-        }
-        self.vertexBuffer = vertexBuffer
-        self.indexBuffer = indexBuffer
-        self.indexCount = indices.count
-
-        let vertexDescriptor = MTLVertexDescriptor()
-        vertexDescriptor.attributes[0].format = .float3
-        vertexDescriptor.attributes[0].offset = 0
-        vertexDescriptor.attributes[0].bufferIndex = 0
-        vertexDescriptor.attributes[1].format = .float3
-        vertexDescriptor.attributes[1].offset = MemoryLayout<SIMD3<Float>>.stride
-        vertexDescriptor.attributes[1].bufferIndex = 0
-        vertexDescriptor.layouts[0].stride = MemoryLayout<PopinVRVertex>.stride
 
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = vertexFunction
         descriptor.fragmentFunction = fragmentFunction
-        descriptor.vertexDescriptor = vertexDescriptor
         descriptor.colorAttachments[0].pixelFormat = view.colorPixelFormat
-        descriptor.colorAttachments[0].isBlendingEnabled = false
-        descriptor.depthAttachmentPixelFormat = .depth32Float
         do {
             self.pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         } catch {
             return nil
         }
 
-        let depthDescriptor = MTLDepthStencilDescriptor()
-        depthDescriptor.depthCompareFunction = .less
-        depthDescriptor.isDepthWriteEnabled = true
-        guard let depthState = device.makeDepthStencilState(descriptor: depthDescriptor) else {
-            return nil
-        }
-        self.depthState = depthState
+        let samplerDescriptor = MTLSamplerDescriptor()
+        samplerDescriptor.minFilter = .linear
+        samplerDescriptor.magFilter = .linear
+        samplerDescriptor.sAddressMode = .clampToEdge
+        samplerDescriptor.tAddressMode = .clampToEdge
+        guard let sampler = device.makeSamplerState(descriptor: samplerDescriptor) else { return nil }
+        self.sampler = sampler
+
+        let fallbackDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false
+        )
+        fallbackDescriptor.usage = .shaderRead
+        guard let fallbackTexture = device.makeTexture(descriptor: fallbackDescriptor) else { return nil }
+        var black: UInt32 = 0xff000000
+        fallbackTexture.replace(
+            region: MTLRegionMake2D(0, 0, 1, 1),
+            mipmapLevel: 0,
+            withBytes: &black,
+            bytesPerRow: MemoryLayout<UInt32>.size
+        )
+        self.fallbackTexture = fallbackTexture
 
         super.init()
         view.delegate = self
@@ -112,6 +82,38 @@ final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+    private func guestEyeTexture(_ eye: Int, stage: Int32) -> (MTLTexture?, Bool) {
+        var slice: Int32 = 0
+        guard let pointer = klEyeTexture(Int32(eye), stage, &slice) else {
+            cachedSource[eye] = nil
+            cachedSlice[eye] = -1
+            cachedEyeTexture[eye] = nil
+            return (nil, false)
+        }
+
+        if cachedSource[eye] != pointer || cachedSlice[eye] != Int(slice) {
+            let source = Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue() as! MTLTexture
+            let view: MTLTexture?
+            if source.textureType == .type2DArray {
+                let selectedSlice = Int(slice)
+                view = source.makeTextureView(
+                    pixelFormat: source.pixelFormat,
+                    textureType: .type2D,
+                    levels: 0..<max(1, source.mipmapLevelCount),
+                    slices: selectedSlice..<(selectedSlice + 1)
+                )
+            } else {
+                view = source
+            }
+            cachedSource[eye] = pointer
+            cachedSlice[eye] = Int(slice)
+            cachedEyeTexture[eye] = view
+        }
+
+        let topLeft = klEyeOriginTopLeft(Int32(eye), stage) != 0
+        return (cachedEyeTexture[eye], !topLeft)
+    }
 
     func draw(in view: MTKView) {
         guard let pass = view.currentRenderPassDescriptor,
@@ -127,44 +129,51 @@ final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
 
         let width = drawable.texture.width
         let height = drawable.texture.height
-        let eyeWidth = max(1, width / 2)
-        let aspect = Float(eyeWidth) / Float(max(1, height))
-        let projection = perspective(fovY: verticalFOV, aspect: aspect, near: 0.03, far: 100)
-        var model = matrix_identity_float4x4
-        model.columns.3.z = -2.0
+        let leftWidth = max(1, width / 2)
+        let rightWidth = max(1, width - leftWidth)
+        let projection = perspective(
+            fovY: verticalFOV,
+            aspect: Float(leftWidth) / Float(max(1, height)),
+            near: nearPlane,
+            far: farPlane
+        )
+        let stage = klLastEyeStage()
 
         encoder.setRenderPipelineState(pipeline)
-        encoder.setDepthStencilState(depthState)
-        encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
-
         for eye in 0..<2 {
-            let offset = eye == 0 ? -ipdMeters * 0.5 : ipdMeters * 0.5
+            let eyeOffsetX = eye == 0 ? -ipdMeters * 0.5 : ipdMeters * 0.5
             var eyeOffset = matrix_identity_float4x4
-            eyeOffset.columns.3.x = offset
-            let eyeWorldTransform = head * eyeOffset
-            let viewMatrix = simd_inverse(eyeWorldTransform)
-            var uniforms = PopinVRUniforms(mvp: projection * viewMatrix * model)
+            eyeOffset.columns.3.x = eyeOffsetX
+            let eyeWorld = head * eyeOffset
+            let viewMatrix = simd_inverse(eyeWorld)
+            let inverseViewProjection = simd_inverse(projection * viewMatrix)
+            let camera = eyeWorld.columns.3
+
+            let (guestTexture, flipY) = stage >= 0
+                ? guestEyeTexture(eye, stage: stage)
+                : (nil, false)
+            var uniforms = PopinVRStereoUniforms(
+                inverseViewProjection: inverseViewProjection,
+                cameraPosition: SIMD4(camera.x, camera.y, camera.z, 1),
+                flags: SIMD4(guestTexture == nil ? 0 : 1, flipY ? 1 : 0, 0, 0)
+            )
 
             encoder.setViewport(MTLViewport(
-                originX: Double(eye * eyeWidth),
+                originX: Double(eye == 0 ? 0 : leftWidth),
                 originY: 0,
-                width: Double(eyeWidth),
+                width: Double(eye == 0 ? leftWidth : rightWidth),
                 height: Double(height),
                 znear: 0,
                 zfar: 1
             ))
-            encoder.setVertexBytes(
+            encoder.setFragmentBytes(
                 &uniforms,
-                length: MemoryLayout<PopinVRUniforms>.stride,
-                index: 1
+                length: MemoryLayout<PopinVRStereoUniforms>.stride,
+                index: 0
             )
-            encoder.drawIndexedPrimitives(
-                type: .triangle,
-                indexCount: indexCount,
-                indexType: .uint16,
-                indexBuffer: indexBuffer,
-                indexBufferOffset: 0
-            )
+            encoder.setFragmentTexture(guestTexture ?? fallbackTexture, index: 0)
+            encoder.setFragmentSamplerState(sampler, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
 
         encoder.endEncoding()
@@ -190,3 +199,16 @@ final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
         ))
     }
 }
+
+@_silgen_name("kl_glfb_last_render_stage")
+private func klLastEyeStage() -> Int32
+
+@_silgen_name("kl_glfb_eye_mtl_texture")
+private func klEyeTexture(
+    _ eye: Int32,
+    _ stage: Int32,
+    _ outSlice: UnsafeMutablePointer<Int32>?
+) -> UnsafeMutableRawPointer?
+
+@_silgen_name("kl_glfb_eye_mtl_origin_top_left")
+private func klEyeOriginTopLeft(_ eye: Int32, _ stage: Int32) -> Int32

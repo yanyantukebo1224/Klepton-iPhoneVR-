@@ -1,8 +1,7 @@
 import Foundation
 import simd
 
-/// Stable joint order matching MediaPipe Hands / Hand Landmarker (21 points).
-/// Keep this order fixed across Swift, C, and the guest OpenXR adapter.
+/// Stable 21-landmark order matching the familiar hand landmark layout.
 public enum PopinVRHandJoint: Int, CaseIterable, Sendable {
     case wrist = 0
     case thumbCMC, thumbMCP, thumbIP, thumbTip
@@ -12,17 +11,15 @@ public enum PopinVRHandJoint: Int, CaseIterable, Sendable {
     case pinkyMCP, pinkyPIP, pinkyDIP, pinkyTip
 }
 
-/// Per-joint values suitable for a compact C ABI.
-///
-/// x/y are normalized image coordinates [0, 1], with origin at the image top-left.
-/// z is MediaPipe's wrist-relative depth (not meters and not camera-space Z).
-/// worldPosition is MediaPipe's hand-local 3D estimate in meters, when present.
+/// A landmark with normalized image coordinates and an optional ARKit world-space position.
 public struct PopinVRHandJointSample: Sendable {
     public let joint: PopinVRHandJoint
     public let x: Float
     public let y: Float
+    /// Reserved for providers that supply relative depth; Vision-only samples use zero.
     public let z: Float
     public let confidence: Float
+    /// Reconstructed position in ARKit world coordinates, when the 3D solver accepts the hand.
     public let worldPosition: SIMD3<Float>?
 
     public init(
@@ -42,7 +39,7 @@ public struct PopinVRHandJointSample: Sendable {
     }
 }
 
-/// A complete MediaPipe-style hand sample in stable joint order.
+/// One hand with 21 stable landmarks.
 public struct PopinVRHandSkeleton: Sendable {
     public let side: PopinVRHandSide
     public let handednessConfidence: Float
@@ -62,9 +59,7 @@ public struct PopinVRHandSkeleton: Sendable {
         self.joints = joints
     }
 
-    /// Hand-local metric joints. These are useful for finger articulation,
-    /// but do not provide the hand's absolute distance from the phone.
-    public var handLocalPositions: [SIMD3<Float>?] {
+    public var worldPositions: [SIMD3<Float>?] {
         joints.map(\.worldPosition)
     }
 }
@@ -75,13 +70,9 @@ public enum PopinVRHandSide: Int, Sendable {
     case right = 2
 }
 
-/// Camera-relative depth is kept separate from MediaPipe's wrist-relative Z.
-/// A future calibrated depth provider (LiDAR/depth camera) can populate it.
+/// Optional depth metadata. A nil wrist distance means the device/provider has no measured depth.
 public struct PopinVRHandDepth: Sendable {
-    /// Estimated distance from the camera to the wrist, in meters.
-    /// nil means the current device/provider cannot measure absolute depth.
     public let wristDistanceMeters: Float?
-    /// MediaPipe's relative per-joint Z values, in model-relative units.
     public let jointRelativeZ: [Float]
 
     public init(wristDistanceMeters: Float?, jointRelativeZ: [Float]) {

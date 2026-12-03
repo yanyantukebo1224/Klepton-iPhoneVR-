@@ -10,36 +10,41 @@ final class PopinVRSessionModel: ObservableObject {
     @Published var trackingState = "待機中"
     @Published var handCount = 0
     @Published var jointCount = 0
+    @Published var controllerCount = 0
     @Published var trackingFrame: PopinVRTrackingFrame?
     @Published var errorMessage: String?
     @Published var isRunning = false
 
     private var tracker: PopinVRTracking?
+    private let controllerManager = PopinVRControllerManager()
 
     func start() {
         guard tracker == nil else { return }
         errorMessage = nil
-        guard let modelPath = Bundle.main.path(
-            forResource: "hand_landmarker",
-            ofType: "task",
-            inDirectory: "Models"
-        ) else {
-            errorMessage = "手の認識モデルがアプリ内にありません。モデルを取得して再ビルドしてください。"
-            return
+        PopinVRRuntimeBridge.installMetalProvider()
+        controllerManager.onControllerCountChanged = { [weak self] count in
+            self?.controllerCount = count
         }
-
-        let newTracker = PopinVRTracking(modelPath: modelPath, imageOrientation: .up)
+        controllerManager.start()
+        let newTracker = PopinVRTracking()
+        newTracker.imageOrientation = .right
+        newTracker.useLiDARDepth = false
+        newTracker.maximumHands = 2
+        newTracker.handDetectionRate = 24
         newTracker.onPose = { [weak self] pose in
             Task { @MainActor in
                 self?.headPose = pose
                 self?.trackingState = pose.trackingState
+                PopinVRRuntimeBridge.publish(head: pose)
             }
         }
         newTracker.onFrame = { [weak self] frame in
             Task { @MainActor in
                 self?.handCount = frame.hands.count
-                self?.jointCount = frame.hands.reduce(0) { $0 + $1.joints.count }
+                self?.jointCount = frame.openXRHands.reduce(0) { $0 + $1.joints.count }
                 self?.trackingFrame = frame
+                PopinVRRuntimeBridge.publish(hands: frame.openXRHands)
+                self?.controllerManager.updateHands(frame.openXRHands)
             }
         }
         newTracker.onError = { [weak self] error in
@@ -49,16 +54,22 @@ final class PopinVRSessionModel: ObservableObject {
         tracker = newTracker
         do {
             try newTracker.start()
+            PopinVRRuntimeBridge.setHandTrackingEnabled(true)
             isRunning = true
             trackingState = "トラッキング開始"
         } catch {
             errorMessage = error.localizedDescription
+            PopinVRRuntimeBridge.setHandTrackingEnabled(false)
+            controllerManager.stop()
             tracker = nil
             isRunning = false
         }
     }
 
     func stop() {
+        PopinVRRuntimeBridge.setHandTrackingEnabled(false)
+        controllerManager.stop()
+        PopinVRRuntimeBridge.clearAllHands()
         tracker?.stop()
         tracker = nil
         isRunning = false
@@ -66,6 +77,7 @@ final class PopinVRSessionModel: ObservableObject {
         trackingFrame = nil
         handCount = 0
         jointCount = 0
+        controllerCount = 0
     }
 }
 
@@ -103,16 +115,21 @@ struct ContentView: View {
             .fullScreenCover(isPresented: $showViewer) {
                 ZStack(alignment: .topTrailing) {
                     PopinVRStereoView(headPose: model.headPose).ignoresSafeArea()
-                    Button {
-                        showViewer = false
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 30))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(18)
+                    TripleFingerTapCatcher {
+                        NotificationCenter.default.post(name: .popinVRToggleDebugHUD, object: nil)
                     }
+                    .ignoresSafeArea()
+                    PopinVRDebugHUD(
+                        headPose: model.headPose,
+                        handCount: model.handCount,
+                        jointCount: model.jointCount,
+                        trackingState: model.trackingState,
+                        onExit: { showViewer = false }
+                    )
                 }
                 .preferredColorScheme(.dark)
+                .statusBarHidden(true)
+                .persistentSystemOverlays(.hidden)
             }
             .sheet(isPresented: $showSettings) {
                 settingsSheet
@@ -175,7 +192,7 @@ struct ContentView: View {
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                 Spacer(minLength: 0)
             }
-            Text(model.isRunning ? "ARKitとMediaPipeがデバイス上で動作しています。" : "起動直後はカメラを起動しません。準備ができたらトラッキングを開始できます。")
+            Text(model.isRunning ? "ARKitとApple Visionがデバイス上で動作しています。" : "起動直後はカメラを起動しません。準備ができたらトラッキングを開始できます。")
                 .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.62))
             HStack(spacing: 9) {
@@ -267,11 +284,12 @@ struct ContentView: View {
                 .background(model.isRunning ? Color.orange.opacity(0.8) : Color.cyan.opacity(0.85), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             }
             Button {
+                if !model.isRunning { model.start() }
                 showViewer = true
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "rectangle.split.2x1")
-                    Text("ステレオビューアを開く")
+                    Text("VRモードを起動")
                 }
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.86))
@@ -298,8 +316,9 @@ struct ContentView: View {
                 .foregroundStyle(.white.opacity(0.5))
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 moduleCard("ARKit", subtitle: "6DoF Head Pose", icon: "arkit", active: model.isRunning)
-                moduleCard("MediaPipe", subtitle: "21-point Hands", icon: "hand.raised.fingers.spread.fill", active: model.isRunning)
-                moduleCard("Metal", subtitle: "Stereo Renderer", icon: "cube.transparent", active: true)
+                moduleCard("Vision", subtitle: "21 → 26 joints", icon: "hand.raised.fingers.spread.fill", active: model.isRunning)
+                moduleCard("GameController", subtitle: "Joy-Con · \(model.controllerCount)", icon: "gamecontroller.fill", active: model.controllerCount > 0)
+                moduleCard("Metal", subtitle: "Stereo + Guest Eyes", icon: "cube.transparent", active: true)
                 moduleCard("MoltenVK", subtitle: vulkanProbeStatus == "接続済み" ? "Vulkan loaded" : "Embedded · lazy init", icon: "cpu", active: vulkanProbeStatus == "接続済み")
             }
         }
@@ -347,7 +366,7 @@ struct ContentView: View {
             List {
                 Section("Tracking") {
                     LabeledContent("Head tracking", value: "ARKit World Tracking")
-                    LabeledContent("Hand model", value: "MediaPipe 21 joints")
+                    LabeledContent("Hand model", value: "Apple Vision + 26-joint solver")
                     LabeledContent("Inference", value: "On-device")
                 }
                 Section("Graphics") {

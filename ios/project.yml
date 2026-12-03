@@ -20,9 +20,6 @@ targets:
       - path: App/ThirdPartyLicenses
         type: folder
         buildPhase: resources
-      - path: Models
-        type: folder
-        buildPhase: resources
     dependencies:
       - package: PopinVRTracking
         product: PopinVRTracking

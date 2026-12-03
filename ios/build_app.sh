@@ -11,7 +11,6 @@ fi
 make -C "$ROOT" ios-device
 python3 ./Scripts/generate_app_icon.py
 
-bash ./Scripts/download_hand_model.sh
 xcodegen generate --spec project.yml
 xcodebuild \
   -project PopinVR.xcodeproj \

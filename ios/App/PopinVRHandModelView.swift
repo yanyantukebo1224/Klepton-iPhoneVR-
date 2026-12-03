@@ -4,9 +4,7 @@ import UIKit
 import simd
 import PopinVRTracking
 
-/// A real articulated 3D preview built from MediaPipe's 21 hand landmarks.
-/// Joint positions are hand-local; this preview intentionally does not claim
-/// that they are already transformed into ARKit world space.
+/// A real articulated 3D preview built from Vision landmarks and reconstructed ARKit world positions.
 struct PopinVRHandModelView: UIViewRepresentable {
     let frame: PopinVRTrackingFrame?
 
