@@ -945,7 +945,7 @@ static uint64_t klovrp_GetFoveationEyeTrackedSupported(int *out) {
 }
 
 // ---------------------------------------------------------------------------
-// The capability sweep, and why every one of it needs its own function.
+// The capability sweep for features not provided by this iOS frontend.
 //
 // OVRManager reads a row of predicates while it builds the camera rig — is eye
 // / face / body / hand tracking ENABLED, is the foveation gaze-driven, is it
@@ -9857,8 +9857,9 @@ static int32_t klovrp_GetDeviceExtensionsVk(const char **names, int *count) {
     return OVRP_SUCCESS;
 }
 
-// The hand-SKELETON family (BONELAB). Distinct from the node poses this file
-// already answers: this is the 64-bone finger rig, asked for once at startup.
+// OVRPlugin's legacy 24-bone hand rig and 26-joint Vision input. The
+// Skeleton2/3 variants remain fail-closed until their distinct ABI layouts
+// are verified; the legacy Skeleton and HandState layouts are implemented.
 //
 //   0x12b3c0 <ovrp_GetSkeleton2>:
 //    mov w1, w0 / cmp w1, #3 / b.hi -> -1001     (skeletonType, 0..3)
