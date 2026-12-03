@@ -54,16 +54,20 @@ final class PopinVRSessionModel: ObservableObject {
         tracker = newTracker
         do {
             try newTracker.start()
+            PopinVRRuntimeBridge.setHandTrackingEnabled(true)
             isRunning = true
             trackingState = "トラッキング開始"
         } catch {
             errorMessage = error.localizedDescription
+            PopinVRRuntimeBridge.setHandTrackingEnabled(false)
+            controllerManager.stop()
             tracker = nil
             isRunning = false
         }
     }
 
     func stop() {
+        PopinVRRuntimeBridge.setHandTrackingEnabled(false)
         controllerManager.stop()
         PopinVRRuntimeBridge.clearAllHands()
         tracker?.stop()
