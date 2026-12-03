@@ -228,6 +228,36 @@ typedef struct { float x, y, z, w; } XrQuaternionf;
 typedef struct { float x, y, z; } XrVector3f;
 typedef struct { float x, y; } XrVector2f;
 typedef struct { XrQuaternionf orientation; XrVector3f position; } XrPosef;
+
+// XR_EXT_hand_tracking. The layouts below follow the extension ABI; joint
+// arrays use the fixed 26-joint default hand set.
+#define XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT 1000051001
+#define XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT  1000051002
+#define XR_TYPE_HAND_JOINT_LOCATIONS_EXT     1000051003
+#define XR_TYPE_HAND_JOINT_VELOCITIES_EXT    1000051004
+#define XR_HAND_JOINT_COUNT_EXT 26
+#define XR_HAND_LEFT_EXT 1
+#define XR_HAND_RIGHT_EXT 2
+#define XR_HAND_JOINT_SET_DEFAULT_EXT 0
+#define XR_HAND_JOINT_LOCATION_ORIENTATION_VALID_BIT_EXT  0x00000001ULL
+#define XR_HAND_JOINT_LOCATION_POSITION_VALID_BIT_EXT     0x00000002ULL
+#define XR_HAND_JOINT_LOCATION_ORIENTATION_TRACKED_BIT_EXT 0x00000004ULL
+#define XR_HAND_JOINT_LOCATION_POSITION_TRACKED_BIT_EXT    0x00000008ULL
+
+typedef struct { int32_t type; const void *next; int32_t hand; int32_t handJointSet; }
+    XrHandTrackerCreateInfoEXT;
+typedef struct { int32_t type; const void *next; void *baseSpace; int64_t time; }
+    XrHandJointsLocateInfoEXT;
+typedef struct { uint64_t locationFlags; XrPosef pose; float radius; }
+    XrHandJointLocationEXT;
+typedef struct { uint64_t velocityFlags; XrVector3f linearVelocity; XrVector3f angularVelocity; }
+    XrHandJointVelocityEXT;
+typedef struct { int32_t type; void *next; uint32_t isActive; uint32_t jointCount;
+                 XrHandJointLocationEXT *jointLocations; }
+    XrHandJointLocationsEXT;
+typedef struct { int32_t type; void *next; uint32_t jointCount;
+                 XrHandJointVelocityEXT *jointVelocities; }
+    XrHandJointVelocitiesEXT;
 typedef struct { float width, height; } XrExtent2Df;
 
 typedef struct { int32_t type; const void *next;
@@ -600,7 +630,9 @@ enum { KLXR_VIEW_CONFIG_PRIMARY_STEREO = 2 };
     X(xrCreatePassthroughLayerFB) X(xrDestroyPassthroughLayerFB)               \
     X(xrPassthroughLayerPauseFB) X(xrPassthroughLayerResumeFB)                 \
     X(xrPassthroughLayerSetStyleFB)                                          \
-    X(xrCreateSwapchainAndroidSurfaceKHR)
+    X(xrCreateSwapchainAndroidSurfaceKHR)                                     \
+    X(xrCreateHandTrackerEXT) X(xrDestroyHandTrackerEXT)                        \
+    X(xrLocateHandJointsEXT)
 
 // ------------------------------------------------------------------ bookkeeping
 // One row per entry point: resolved counts lookups, called counts calls. The
@@ -828,7 +860,8 @@ static klxr_instance *klxr_inst(void *h) {
 enum { KLXR_GATE_ALWAYS = 0,      // unconditional
        KLXR_GATE_REFRESH = 1,     // ...unless KL_XR_REFRESH_EXT=0
        KLXR_GATE_VULKAN = 2,      // ...only when MoltenVK is actually reachable
-       KLXR_GATE_USER_PRESENCE = 3 };  // ...missioniss only (see below)
+       KLXR_GATE_USER_PRESENCE = 3,  // ...missioniss only (see below)
+       KLXR_GATE_HAND_TRACKING = 4 };  // native iOS Vision hand provider
 
 static const struct { const char *name; uint32_t version; int gate; } g_extensions[] = {
     { "XR_KHR_opengl_es_enable",       10, KLXR_GATE_ALWAYS },
@@ -931,6 +964,7 @@ static const struct { const char *name; uint32_t version; int gate; } g_extensio
     // chaining XrBatteryStateDisplayEXT to xrGetCurrentInteractionProfile.
     // The visionOS frontend supplies real per-hand GCController readings.
     { "XR_EXT_interaction_profile_battery_state_display", 1, KLXR_GATE_ALWAYS },
+    { "XR_EXT_hand_tracking",             4, KLXR_GATE_HAND_TRACKING },
 };
 #define KLXR_EXT_ALL ((uint32_t)(sizeof g_extensions / sizeof g_extensions[0]))
 
@@ -995,6 +1029,8 @@ static int klxr_ext_gate_open(int gate) {
         // Asked once, here, so the answer cannot change between the
         // enumeration, xrCreateInstance's check and xrGetInstanceProcAddr.
         return kl_vulkan_xr_supported();
+    case KLXR_GATE_HAND_TRACKING:
+        return kl_env_on("KL_XR_HAND_TRACKING", 1);
     case KLXR_GATE_USER_PRESENCE: {
         // missioniss (Unity, OVRPlugin) resolves its IVRPlatformHelper to the
         // DEVICELESS helper — no head/controller pose, working menu+select — when
