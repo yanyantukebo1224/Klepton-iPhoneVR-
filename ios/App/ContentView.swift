@@ -19,6 +19,7 @@ final class PopinVRSessionModel: ObservableObject {
     func start() {
         guard tracker == nil else { return }
         errorMessage = nil
+        PopinVRRuntimeBridge.installMetalProvider()
         let newTracker = PopinVRTracking()
         newTracker.imageOrientation = .right
         newTracker.useLiDARDepth = false
