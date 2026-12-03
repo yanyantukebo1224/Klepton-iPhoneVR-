@@ -146,7 +146,12 @@ final class PopinVRControllerManager {
         guard let anchor = anchors[side],
               let currentMotion = motionQuaternion(for: side),
               let calibration = calibrations[side] else { return }
-        let delta = simd_mul(calibration.motionAtCalibration.inverse, currentMotion)
+        let reference = calibration.motionAtCalibration
+        let inverseReference = simd_quatf(
+            ix: -reference.imag.x, iy: -reference.imag.y,
+            iz: -reference.imag.z, r: reference.real
+        )
+        let delta = simd_mul(inverseReference, currentMotion)
         let orientation = simd_normalize(simd_mul(calibration.handAtCalibration, delta))
         let p = anchor.position
         klSetControllerPose(Int32(side), p.x, p.y, p.z,
