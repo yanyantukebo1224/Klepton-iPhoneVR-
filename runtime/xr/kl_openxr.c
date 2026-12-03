@@ -39,6 +39,7 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
+#include <TargetConditionals.h>
 #include <unistd.h>
 #include "kl_openxr.h"
 #include "kl_jni.h"
@@ -1030,7 +1031,11 @@ static int klxr_ext_gate_open(int gate) {
         // enumeration, xrCreateInstance's check and xrGetInstanceProcAddr.
         return kl_vulkan_xr_supported();
     case KLXR_GATE_HAND_TRACKING:
+#if TARGET_OS_IOS
         return kl_env_on("KL_XR_HAND_TRACKING", 1);
+#else
+        return kl_env_on("KL_XR_HAND_TRACKING", 0);
+#endif
     case KLXR_GATE_USER_PRESENCE: {
         // missioniss (Unity, OVRPlugin) resolves its IVRPlatformHelper to the
         // DEVICELESS helper — no head/controller pose, working menu+select — when
@@ -2405,8 +2410,11 @@ static klxr_hand_tracker g_hand_trackers[2];
 
 static klxr_hand_tracker *klxr_hand_tracker_of(void *handle) {
     klxr_hand_tracker *tracker = (klxr_hand_tracker *)handle;
-    if (!tracker || tracker < g_hand_trackers ||
-        tracker >= g_hand_trackers + 2 ||
+    uintptr_t address = (uintptr_t)tracker;
+    uintptr_t first = (uintptr_t)&g_hand_trackers[0];
+    uintptr_t end = (uintptr_t)&g_hand_trackers[2];
+    if (!tracker || address < first || address >= end ||
+        (address - first) % sizeof(g_hand_trackers[0]) != 0 ||
         tracker->magic != KLXR_MAGIC_HAND_TRACKER) return NULL;
     return tracker;
 }
@@ -3081,18 +3089,8 @@ static XrResult klxr_LocateHandJointsEXT(void *handle,
     }
     locations->isActive = 1;
 
-    // Velocity is currently unavailable from the Vision solver. If the guest
-    // requested the optional velocity chain, explicitly mark every component
-    // invalid rather than asserting that moving joints are stationary.
-    if (locations->next &&
-        *(const int32_t *)locations->next == XR_TYPE_HAND_JOINT_VELOCITIES_EXT) {
-        XrHandJointVelocitiesEXT *vel = (XrHandJointVelocitiesEXT *)locations->next;
-        vel->jointCount = XR_HAND_JOINT_COUNT_EXT;
-        if (vel->jointVelocities) {
-            memset(vel->jointVelocities, 0,
-                   sizeof(XrHandJointVelocityEXT) * XR_HAND_JOINT_COUNT_EXT);
-        }
-    }
+    // Optional velocity output chains are deliberately left untouched. This
+    // runtime never dereferences an unrecognised caller-owned next pointer.
     (void)info->time;
     return KLXR_SUCCESS;
 }
