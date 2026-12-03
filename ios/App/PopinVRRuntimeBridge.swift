@@ -17,6 +17,10 @@ enum PopinVRRuntimeBridge {
         klSetHeadPose(p.x, p.y, p.z, q.imag.x, q.imag.y, q.imag.z, q.real)
     }
 
+    static func setHandTrackingEnabled(_ enabled: Bool) {
+        klSetHandTrackingEnabled(enabled ? 1 : 0)
+    }
+
     static func clearAllHands() {
         klClearHandSkeleton(0)
         klClearHandSkeleton(1)
@@ -83,3 +87,6 @@ private func klClearHandSkeleton(_ hand: Int32)
 
 @_silgen_name("popinvr_install_mtl_eye_provider")
 private func popinvrInstallMetalEyeProvider()
+
+@_silgen_name("kl_ovrp_set_hand_tracking_enabled")
+private func klSetHandTrackingEnabled(_ enabled: Int32)
