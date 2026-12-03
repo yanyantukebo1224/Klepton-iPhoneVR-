@@ -18,8 +18,8 @@ enum PopinVRRuntimeBridge {
     }
 
     static func clearAllHands() {
-        klClearHandPose(0)
-        klClearHandPose(1)
+        klClearHandSkeleton(0)
+        klClearHandSkeleton(1)
     }
 
     static func publish(hands: [PopinVROpenXRHandSkeleton]) {
@@ -28,14 +28,8 @@ enum PopinVRRuntimeBridge {
             let index: Int32 = hand.side == .left ? 0 : 1
             present[Int(index)] = true
 
-            // Legacy OVRPlugin Touch node pose (wrist) and the complete
-            // OpenXR 26-joint hand skeleton are published as separate channels.
-            let wrist = hand.joints[1]
-            let p = wrist.position
-            let q = wrist.orientation
-            klSetHandPose(index, p.x, p.y, p.z,
-                          q.imag.x, q.imag.y, q.imag.z, q.real)
-
+            // Keep hand joints on the OpenXR hand-tracking channel.
+            // Physical controller poses/buttons are published separately.
             let positions = hand.joints.flatMap { [$0.position.x, $0.position.y, $0.position.z] }
             let orientations = hand.joints.flatMap {
                 [$0.orientation.imag.x, $0.orientation.imag.y,
@@ -63,20 +57,13 @@ enum PopinVRRuntimeBridge {
         }
 
         for hand in 0..<2 where !present[hand] {
-            klClearHandPose(Int32(hand))
+            klClearHandSkeleton(Int32(hand))
         }
     }
 }
 
 @_silgen_name("kl_ovrp_set_head_pose")
 private func klSetHeadPose(
-    _ px: Float, _ py: Float, _ pz: Float,
-    _ qx: Float, _ qy: Float, _ qz: Float, _ qw: Float
-)
-
-@_silgen_name("kl_ovrp_set_hand_pose")
-private func klSetHandPose(
-    _ hand: Int32,
     _ px: Float, _ py: Float, _ pz: Float,
     _ qx: Float, _ qy: Float, _ qz: Float, _ qw: Float
 )
@@ -91,8 +78,8 @@ private func klSetHandSkeleton(
     _ jointCount: Int32
 )
 
-@_silgen_name("kl_ovrp_clear_hand_pose")
-private func klClearHandPose(_ hand: Int32)
+@_silgen_name("kl_ovrp_clear_hand_skeleton")
+private func klClearHandSkeleton(_ hand: Int32)
 
 @_silgen_name("popinvr_install_mtl_eye_provider")
 private func popinvrInstallMetalEyeProvider()
