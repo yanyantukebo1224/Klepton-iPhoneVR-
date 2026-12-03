@@ -4,6 +4,7 @@ using namespace metal;
 struct StereoUniforms {
     float4x4 inverseViewProjection;
     float4 cameraPosition;
+    uint4 flags; // x = guest eye texture available, y = flip texture vertically
 };
 
 struct StereoVertexOut {
@@ -26,8 +27,16 @@ vertex StereoVertexOut stereoVertex(uint vertexID [[vertex_id]]) {
 
 fragment float4 stereoFragment(
     StereoVertexOut in [[stage_in]],
-    constant StereoUniforms& uniforms [[buffer(0)]]
+    constant StereoUniforms& uniforms [[buffer(0)]],
+    texture2d<float> eyeTexture [[texture(0)]],
+    sampler eyeSampler [[sampler(0)]]
 ) {
+    if (uniforms.flags.x != 0) {
+        float2 uv = in.uv;
+        if (uniforms.flags.y != 0) uv.y = 1.0 - uv.y;
+        return eyeTexture.sample(eyeSampler, uv);
+    }
+
     float4 farPointH = uniforms.inverseViewProjection * float4(in.uv * 2.0 - 1.0, 1.0, 1.0);
     float3 farPoint = farPointH.xyz / max(abs(farPointH.w), 1e-5) * sign(farPointH.w);
     float3 origin = uniforms.cameraPosition.xyz;
@@ -36,9 +45,7 @@ fragment float4 stereoFragment(
     float skyBlend = saturate(ray.y * 0.5 + 0.5);
     float3 color = mix(float3(0.018, 0.026, 0.055), float3(0.10, 0.18, 0.31), skyBlend);
 
-    // A stable virtual floor gives the stereo viewer visible depth cues.
-    // The floor is 1.5 m below the initial ARKit world origin; calibration
-    // and room-plane anchoring are a later platform milestone.
+    // Fallback environment used until a guest projection layer is submitted.
     const float floorY = -1.5;
     if (ray.y < -0.015) {
         float distance = (floorY - origin.y) / ray.y;
@@ -55,6 +62,5 @@ fragment float4 stereoFragment(
             color = mix(color, floorColor, fade);
         }
     }
-
     return float4(color, 1.0);
 }
