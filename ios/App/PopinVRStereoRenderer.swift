@@ -2,30 +2,25 @@ import MetalKit
 import simd
 import PopinVRTracking
 
-private struct PopinVRVertex {
-    var position: SIMD3<Float>
-    var color: SIMD3<Float>
+private struct PopinVRStereoUniforms {
+    var inverseViewProjection: simd_float4x4
+    var cameraPosition: SIMD4<Float>
 }
 
-private struct PopinVRUniforms {
-    var mvp: simd_float4x4
-}
-
-/// First device-viewer milestone: two eye viewports, ARKit head pose and
-/// calibrated eye separation. Lens distortion is intentionally a separate
-/// post-process milestone, not faked by warping the geometry.
+/// Native iPhone side-by-side stereo renderer.
+///
+/// The headset display is still the iPhone screen, so this is an SBS viewer
+/// foundation rather than a claim of a calibrated optical compositor. Each
+/// eye gets its own view transform and projection, driven by the ARKit pose.
 final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
-    private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
-    private let depthState: MTLDepthStencilState
-    private let vertexBuffer: MTLBuffer
-    private let indexBuffer: MTLBuffer
-    private let indexCount: Int
     private let poseLock = NSLock()
     private var cameraTransform = matrix_identity_float4x4
     private let ipdMeters: Float = 0.064
     private let verticalFOV: Float = 90 * .pi / 180
+    private let nearPlane: Float = 0.03
+    private let farPlane: Float = 100
 
     init?(view: MTKView) {
         guard let device = view.device,
@@ -35,70 +30,17 @@ final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
               let fragmentFunction = library.makeFunction(name: "stereoFragment") else {
             return nil
         }
-
-        self.device = device
         self.commandQueue = commandQueue
-
-        let vertices: [PopinVRVertex] = [
-            .init(position: [-0.5, -0.5, -0.5], color: [1.0, 0.25, 0.18]),
-            .init(position: [ 0.5, -0.5, -0.5], color: [1.0, 0.55, 0.18]),
-            .init(position: [ 0.5,  0.5, -0.5], color: [0.25, 0.75, 1.0]),
-            .init(position: [-0.5,  0.5, -0.5], color: [0.35, 1.0, 0.65]),
-            .init(position: [-0.5, -0.5,  0.5], color: [0.8, 0.3, 1.0]),
-            .init(position: [ 0.5, -0.5,  0.5], color: [1.0, 0.8, 0.2]),
-            .init(position: [ 0.5,  0.5,  0.5], color: [0.25, 1.0, 0.8]),
-            .init(position: [-0.5,  0.5,  0.5], color: [0.8, 0.9, 1.0])
-        ]
-        let indices: [UInt16] = [
-            0, 2, 1, 0, 3, 2,
-            4, 5, 6, 4, 6, 7,
-            0, 1, 5, 0, 5, 4,
-            2, 3, 7, 2, 7, 6,
-            1, 2, 6, 1, 6, 5,
-            3, 0, 4, 3, 4, 7
-        ]
-        guard let vertexBuffer = device.makeBuffer(
-            bytes: vertices,
-            length: MemoryLayout<PopinVRVertex>.stride * vertices.count
-        ), let indexBuffer = device.makeBuffer(
-            bytes: indices,
-            length: MemoryLayout<UInt16>.stride * indices.count
-        ) else {
-            return nil
-        }
-        self.vertexBuffer = vertexBuffer
-        self.indexBuffer = indexBuffer
-        self.indexCount = indices.count
-
-        let vertexDescriptor = MTLVertexDescriptor()
-        vertexDescriptor.attributes[0].format = .float3
-        vertexDescriptor.attributes[0].offset = 0
-        vertexDescriptor.attributes[0].bufferIndex = 0
-        vertexDescriptor.attributes[1].format = .float3
-        vertexDescriptor.attributes[1].offset = MemoryLayout<SIMD3<Float>>.stride
-        vertexDescriptor.attributes[1].bufferIndex = 0
-        vertexDescriptor.layouts[0].stride = MemoryLayout<PopinVRVertex>.stride
 
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = vertexFunction
         descriptor.fragmentFunction = fragmentFunction
-        descriptor.vertexDescriptor = vertexDescriptor
         descriptor.colorAttachments[0].pixelFormat = view.colorPixelFormat
-        descriptor.colorAttachments[0].isBlendingEnabled = false
-        descriptor.depthAttachmentPixelFormat = .depth32Float
         do {
             self.pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         } catch {
             return nil
         }
-
-        let depthDescriptor = MTLDepthStencilDescriptor()
-        depthDescriptor.depthCompareFunction = .less
-        depthDescriptor.isDepthWriteEnabled = true
-        guard let depthState = device.makeDepthStencilState(descriptor: depthDescriptor) else {
-            return nil
-        }
-        self.depthState = depthState
 
         super.init()
         view.delegate = self
@@ -129,42 +71,41 @@ final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
         let height = drawable.texture.height
         let eyeWidth = max(1, width / 2)
         let aspect = Float(eyeWidth) / Float(max(1, height))
-        let projection = perspective(fovY: verticalFOV, aspect: aspect, near: 0.03, far: 100)
-        var model = matrix_identity_float4x4
-        model.columns.3.z = -2.0
+        let projection = perspective(
+            fovY: verticalFOV,
+            aspect: aspect,
+            near: nearPlane,
+            far: farPlane
+        )
 
         encoder.setRenderPipelineState(pipeline)
-        encoder.setDepthStencilState(depthState)
-        encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
-
         for eye in 0..<2 {
-            let offset = eye == 0 ? -ipdMeters * 0.5 : ipdMeters * 0.5
+            let eyeOffsetX = eye == 0 ? -ipdMeters * 0.5 : ipdMeters * 0.5
             var eyeOffset = matrix_identity_float4x4
-            eyeOffset.columns.3.x = offset
-            let eyeWorldTransform = head * eyeOffset
-            let viewMatrix = simd_inverse(eyeWorldTransform)
-            var uniforms = PopinVRUniforms(mvp: projection * viewMatrix * model)
+            eyeOffset.columns.3.x = eyeOffsetX
+            let eyeWorld = head * eyeOffset
+            let viewMatrix = simd_inverse(eyeWorld)
+            let inverseViewProjection = simd_inverse(projection * viewMatrix)
+            let camera = eyeWorld.columns.3
+            var uniforms = PopinVRStereoUniforms(
+                inverseViewProjection: inverseViewProjection,
+                cameraPosition: SIMD4(camera.x, camera.y, camera.z, 1)
+            )
 
             encoder.setViewport(MTLViewport(
                 originX: Double(eye * eyeWidth),
                 originY: 0,
-                width: Double(eyeWidth),
+                width: Double(eye == 1 ? width - eyeWidth : eyeWidth),
                 height: Double(height),
                 znear: 0,
                 zfar: 1
             ))
-            encoder.setVertexBytes(
+            encoder.setFragmentBytes(
                 &uniforms,
-                length: MemoryLayout<PopinVRUniforms>.stride,
-                index: 1
+                length: MemoryLayout<PopinVRStereoUniforms>.stride,
+                index: 0
             )
-            encoder.drawIndexedPrimitives(
-                type: .triangle,
-                indexCount: indexCount,
-                indexType: .uint16,
-                indexBuffer: indexBuffer,
-                indexBufferOffset: 0
-            )
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
 
         encoder.endEncoding()
@@ -182,6 +123,7 @@ final class PopinVRStereoRenderer: NSObject, MTKViewDelegate {
         let x = y / max(aspect, 0.001)
         let z = far / (near - far)
         let w = near * far / (near - far)
+        // Metal's clip-space depth range is 0...1.
         return simd_float4x4(columns: (
             SIMD4<Float>(x, 0, 0, 0),
             SIMD4<Float>(0, y, 0, 0),
