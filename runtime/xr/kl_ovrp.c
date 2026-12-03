@@ -5053,6 +5053,59 @@ void kl_ovrp_frame_end_external(int stage, const float *pose7, const float *tan8
 // was measured, which put them below the floor and out of view.
 static int g_hand_set[2];
 
+typedef struct {
+    float positions[KL_OVRP_HAND_JOINT_COUNT * 3];
+    float orientations[KL_OVRP_HAND_JOINT_COUNT * 4];
+    float radii[KL_OVRP_HAND_JOINT_COUNT];
+    float confidence[KL_OVRP_HAND_JOINT_COUNT];
+    int active;
+} klovrp_hand_skeleton;
+static klovrp_hand_skeleton g_hand_skeleton[2];
+static pthread_mutex_t g_hand_skeleton_mu = PTHREAD_MUTEX_INITIALIZER;
+
+void kl_ovrp_set_hand_skeleton(int hand, const float *positions,
+                               const float *orientations, const float *radii,
+                               const float *confidence, int joint_count) {
+    if ((unsigned)hand > 1 || joint_count != KL_OVRP_HAND_JOINT_COUNT ||
+        !positions || !orientations || !radii || !confidence) return;
+    pthread_mutex_lock(&g_hand_skeleton_mu);
+    for (int i = 0; i < KL_OVRP_HAND_JOINT_COUNT; i++) {
+        float y = positions[i * 3 + 1] - klovrp_origin_y();
+        g_hand_skeleton[hand].positions[i * 3 + 0] = positions[i * 3 + 0];
+        g_hand_skeleton[hand].positions[i * 3 + 1] = y;
+        g_hand_skeleton[hand].positions[i * 3 + 2] = positions[i * 3 + 2];
+        memcpy(&g_hand_skeleton[hand].orientations[i * 4],
+               &orientations[i * 4], 4 * sizeof(float));
+        g_hand_skeleton[hand].radii[i] = radii[i];
+        g_hand_skeleton[hand].confidence[i] = confidence[i];
+    }
+    g_hand_skeleton[hand].active = 1;
+    pthread_mutex_unlock(&g_hand_skeleton_mu);
+}
+
+int kl_ovrp_get_hand_skeleton(int hand, float *positions,
+                              float *orientations, float *radii,
+                              float *confidence) {
+    if ((unsigned)hand > 1) return 0;
+    pthread_mutex_lock(&g_hand_skeleton_mu);
+    int active = g_hand_skeleton[hand].active;
+    if (active) {
+        if (positions) memcpy(positions, g_hand_skeleton[hand].positions, sizeof g_hand_skeleton[hand].positions);
+        if (orientations) memcpy(orientations, g_hand_skeleton[hand].orientations, sizeof g_hand_skeleton[hand].orientations);
+        if (radii) memcpy(radii, g_hand_skeleton[hand].radii, sizeof g_hand_skeleton[hand].radii);
+        if (confidence) memcpy(confidence, g_hand_skeleton[hand].confidence, sizeof g_hand_skeleton[hand].confidence);
+    }
+    pthread_mutex_unlock(&g_hand_skeleton_mu);
+    return active;
+}
+
+void kl_ovrp_clear_hand_skeleton(int hand) {
+    if ((unsigned)hand > 1) return;
+    pthread_mutex_lock(&g_hand_skeleton_mu);
+    g_hand_skeleton[hand].active = 0;
+    pthread_mutex_unlock(&g_hand_skeleton_mu);
+}
+
 // Buttons/touches are ovrpButton/ovrpTouch bit values straight from the
 // metadata (Button: One=1 Two=2 Start=0x100 PrimaryIndexTrigger=0x2000
 // PrimaryHandTrigger=0x4000 PrimaryThumbstick=0x8000 ..., and the Secondary*
