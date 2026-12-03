@@ -5106,6 +5106,12 @@ void kl_ovrp_clear_hand_skeleton(int hand) {
     pthread_mutex_unlock(&g_hand_skeleton_mu);
 }
 
+void kl_ovrp_clear_hand_pose(int hand) {
+    if ((unsigned)hand > 1) return;
+    __atomic_store_n(&g_hand_set[hand], 0, __ATOMIC_RELEASE);
+    kl_ovrp_clear_hand_skeleton(hand);
+}
+
 // Buttons/touches are ovrpButton/ovrpTouch bit values straight from the
 // metadata (Button: One=1 Two=2 Start=0x100 PrimaryIndexTrigger=0x2000
 // PrimaryHandTrigger=0x4000 PrimaryThumbstick=0x8000 ..., and the Secondary*
