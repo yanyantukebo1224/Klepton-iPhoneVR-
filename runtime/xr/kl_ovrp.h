@@ -165,6 +165,8 @@ int kl_ovrp_get_hand_skeleton(int hand, float *positions,
                               float *confidence);
 void kl_ovrp_clear_hand_skeleton(int hand);
 void kl_ovrp_clear_hand_pose(int hand);
+void kl_ovrp_set_hand_tracking_enabled(int enabled);
+int kl_ovrp_hand_tracking_enabled(void);
 
 // ...and the same pose WITH its motion. ovrpPoseStatef carries velocity and
 // angular velocity beside the pose (kl_ovrp.c documents the layout), libunity
