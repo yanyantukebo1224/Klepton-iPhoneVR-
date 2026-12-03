@@ -13,6 +13,11 @@ enum PopinVRRuntimeBridge {
         klSetHeadPose(p.x, p.y, p.z, q.imag.x, q.imag.y, q.imag.z, q.real)
     }
 
+    static func clearAllHands() {
+        klClearHandPose(0)
+        klClearHandPose(1)
+    }
+
     static func publish(hands: [PopinVROpenXRHandSkeleton]) {
         var present = [false, false]
         for hand in hands where hand.joints.count == 26 {
