@@ -2395,6 +2395,22 @@ typedef struct {
 
 static klxr_space g_spaces[KLXR_SPACE_MAX];
 
+enum { KLXR_MAGIC_HAND_TRACKER = 0x584b4c48 /* 'XKLH' */ };
+typedef struct {
+    uint32_t magic;
+    klxr_session *session;
+    int hand; // 0 = left, 1 = right
+} klxr_hand_tracker;
+static klxr_hand_tracker g_hand_trackers[2];
+
+static klxr_hand_tracker *klxr_hand_tracker_of(void *handle) {
+    klxr_hand_tracker *tracker = (klxr_hand_tracker *)handle;
+    if (!tracker || tracker < g_hand_trackers ||
+        tracker >= g_hand_trackers + 2 ||
+        tracker->magic != KLXR_MAGIC_HAND_TRACKER) return NULL;
+    return tracker;
+}
+
 static klxr_space *klxr_space_of(void *h) {
     klxr_space *s = (klxr_space *)h;
     if (!s || s->magic != KLXR_MAGIC_SPACE) return NULL;
@@ -2979,6 +2995,106 @@ static XrPosef klxr_space_pose_ex(const klxr_space *sp, int *tracked,
 // picture around it is not.
 static XrPosef klxr_space_pose(const klxr_space *sp, const klxr_head_delta *pred) {
     return klxr_space_pose_ex(sp, NULL, NULL, NULL, NULL, pred);
+}
+
+// XR_EXT_hand_tracking: the iOS frontend publishes native Vision-derived
+// 26-joint skeletons through kl_ovrp. These extension calls expose that same
+// sample to OpenXR guests without collapsing it into controller-only poses.
+static XrResult klxr_CreateHandTrackerEXT(void *session,
+        const XrHandTrackerCreateInfoEXT *info, void **out) {
+    if (!klxr_sess(session)) KLXR_RET(KLXR_ERROR_HANDLE_INVALID);
+    if (!info || info->type != XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT || !out)
+        KLXR_RET(KLXR_ERROR_VALIDATION_FAILURE);
+    if (info->handJointSet != XR_HAND_JOINT_SET_DEFAULT_EXT)
+        KLXR_RET(KLXR_ERROR_FEATURE_UNSUPPORTED);
+    int hand = info->hand == XR_HAND_LEFT_EXT ? 0 :
+               info->hand == XR_HAND_RIGHT_EXT ? 1 : -1;
+    if (hand < 0) KLXR_RET(KLXR_ERROR_VALIDATION_FAILURE);
+
+    klxr_hand_tracker *tracker = &g_hand_trackers[hand];
+    if (tracker->magic && tracker->session != session)
+        KLXR_RET(KLXR_ERROR_LIMIT_REACHED);
+    tracker->magic = KLXR_MAGIC_HAND_TRACKER;
+    tracker->session = (klxr_session *)session;
+    tracker->hand = hand;
+    *out = tracker;
+    return KLXR_SUCCESS;
+}
+
+static XrResult klxr_DestroyHandTrackerEXT(void *handle) {
+    klxr_hand_tracker *tracker = klxr_hand_tracker_of(handle);
+    if (!tracker) KLXR_RET(KLXR_ERROR_HANDLE_INVALID);
+    tracker->magic = 0;
+    tracker->session = NULL;
+    return KLXR_SUCCESS;
+}
+
+static XrResult klxr_LocateHandJointsEXT(void *handle,
+        const XrHandJointsLocateInfoEXT *info,
+        XrHandJointLocationsEXT *locations) {
+    klxr_hand_tracker *tracker = klxr_hand_tracker_of(handle);
+    if (!tracker) KLXR_RET(KLXR_ERROR_HANDLE_INVALID);
+    if (!info || info->type != XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT ||
+        !locations || locations->type != XR_TYPE_HAND_JOINT_LOCATIONS_EXT ||
+        !locations->jointLocations)
+        KLXR_RET(KLXR_ERROR_VALIDATION_FAILURE);
+    if (!klxr_space_of(info->baseSpace))
+        KLXR_RET(KLXR_ERROR_HANDLE_INVALID);
+
+    locations->isActive = 0;
+    locations->jointCount = XR_HAND_JOINT_COUNT_EXT;
+
+    float positions[XR_HAND_JOINT_COUNT_EXT * 3];
+    float orientations[XR_HAND_JOINT_COUNT_EXT * 4];
+    float radii[XR_HAND_JOINT_COUNT_EXT];
+    float confidence[XR_HAND_JOINT_COUNT_EXT];
+    if (!kl_ovrp_get_hand_skeleton(tracker->hand, positions, orientations,
+                                   radii, confidence))
+        return KLXR_SUCCESS;
+
+    klxr_space *base = klxr_space_of(info->baseSpace);
+    int base_tracked = 1;
+    // The hand provider supplies the latest measured skeleton, not a prediction
+    // for an arbitrary future displayTime. Do not predict the head independently
+    // when expressing the hand relative to VIEW; that would create relative drift.
+    klxr_head_delta no_prediction = { 0, {0, 0, 0, 1}, {0, 0, 0} };
+    XrPosef base_pose = klxr_space_pose_ex(base, &base_tracked, NULL, NULL,
+                                           NULL, &no_prediction);
+    if (!base_tracked) return KLXR_SUCCESS;
+
+    for (uint32_t i = 0; i < XR_HAND_JOINT_COUNT_EXT; i++) {
+        XrPosef joint_pose = {
+            { orientations[i * 4 + 0], orientations[i * 4 + 1],
+              orientations[i * 4 + 2], orientations[i * 4 + 3] },
+            { positions[i * 3 + 0], positions[i * 3 + 1],
+              positions[i * 3 + 2] }
+        };
+        XrHandJointLocationEXT *out = &locations->jointLocations[i];
+        out->pose = klxr_pose_rel(base_pose, joint_pose);
+        out->radius = radii[i];
+        out->locationFlags = confidence[i] >= 0.2f
+            ? XR_HAND_JOINT_LOCATION_ORIENTATION_VALID_BIT_EXT |
+              XR_HAND_JOINT_LOCATION_POSITION_VALID_BIT_EXT |
+              XR_HAND_JOINT_LOCATION_ORIENTATION_TRACKED_BIT_EXT |
+              XR_HAND_JOINT_LOCATION_POSITION_TRACKED_BIT_EXT
+            : 0;
+    }
+    locations->isActive = 1;
+
+    // Velocity is currently unavailable from the Vision solver. If the guest
+    // requested the optional velocity chain, explicitly mark every component
+    // invalid rather than asserting that moving joints are stationary.
+    if (locations->next &&
+        *(const int32_t *)locations->next == XR_TYPE_HAND_JOINT_VELOCITIES_EXT) {
+        XrHandJointVelocitiesEXT *vel = (XrHandJointVelocitiesEXT *)locations->next;
+        vel->jointCount = XR_HAND_JOINT_COUNT_EXT;
+        if (vel->jointVelocities) {
+            memset(vel->jointVelocities, 0,
+                   sizeof(XrHandJointVelocityEXT) * XR_HAND_JOINT_COUNT_EXT);
+        }
+    }
+    (void)info->time;
+    return KLXR_SUCCESS;
 }
 
 // The three reference spaces klxr_space_pose can place, and no others —
@@ -6958,6 +7074,9 @@ static void klxr_install(void) {
         {"xrEndFrame",             (void *)klxr_EndFrame},
         {"xrLocateViews",          (void *)klxr_LocateViews},
         {"xrLocateSpace",          (void *)klxr_LocateSpace},
+        {"xrCreateHandTrackerEXT", (void *)klxr_CreateHandTrackerEXT},
+        {"xrDestroyHandTrackerEXT",(void *)klxr_DestroyHandTrackerEXT},
+        {"xrLocateHandJointsEXT",  (void *)klxr_LocateHandJointsEXT},
     };
     for (size_t i = 0; i < sizeof impl / sizeof impl[0]; i++) {
         klxr_row *r = klxr_row_for(impl[i].name);
