@@ -26,7 +26,7 @@ final class KLiOSSDLBridge: NSObject {
     /// optical palm frame supplies orientation when the hand is visible.
     func refreshRuntimeInputs() {
         for hand in 0..<2 {
-            let optical = tracking.hands[hand].wristPose
+            let optical = tracking.predictedWristPose(for: hand)
             let controller = controllers.states[hand]
             if let optical {
                 let orientation = controller.hasIMU
