@@ -121,7 +121,12 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         let position = SIMD3<Float>(transform.columns.3.x,
                                     transform.columns.3.y,
                                     transform.columns.3.z)
-        let orientation = simd_quatf(transform)
+        let rotation = simd_float3x3(columns: (
+            SIMD3<Float>(transform.columns.0.x, transform.columns.0.y, transform.columns.0.z),
+            SIMD3<Float>(transform.columns.1.x, transform.columns.1.y, transform.columns.1.z),
+            SIMD3<Float>(transform.columns.2.x, transform.columns.2.y, transform.columns.2.z)
+        ))
+        let orientation = simd_quatf(rotation)
         let pose = KLiOSPose(position: position, orientation: orientation, confidence: 1)
         let pose7 = KLiOSPose7(px: position.x, py: position.y, pz: position.z,
                                qx: orientation.imag.x, qy: orientation.imag.y,
@@ -135,7 +140,11 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         }
 
         let now = frame.timestamp
-        guard handRecognitionEnabled, now - lastVisionTime >= 1.0 / 24.0 else { return }
+        guard handRecognitionEnabled else {
+            publishQueue.async { self.hands = [KLiOSHandState(), KLiOSHandState()] }
+            return
+        }
+        guard now - lastVisionTime >= 1.0 / 24.0 else { return }
         lastVisionTime = now
         let pixelBuffer = frame.capturedImage
         let intrinsics = frame.camera.intrinsics
