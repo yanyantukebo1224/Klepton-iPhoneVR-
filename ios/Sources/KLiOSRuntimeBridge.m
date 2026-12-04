@@ -7,6 +7,7 @@
 #if KL_ENABLE_RUNTIME
 #include "kl_app.h"
 #include "kl_ovrp.h"
+#include "kl_view_mtl.h"
 #endif
 
 void KLiOSRuntimeSetHeadPose(KLiOSPose7 p, double t) {
@@ -51,7 +52,7 @@ int KLiOSRuntimeBoot(NSString *resourcesPath, NSString *containerPath) {
     return kl_app_guest_start();
 #else
     (void)resourcesPath; (void)containerPath;
-    return -9001; // Runtime framework is not linked in this frontend-only build.
+    return -9001;
 #endif
 }
 
@@ -68,5 +69,29 @@ const char *KLiOSRuntimeStatus(void) {
     return kl_app_status();
 #else
     return "KL_ENABLE_RUNTIME=0: iOS runtime framework has not been built/linked";
+#endif
+}
+
+int KLiOSRuntimeAttachMetalLayer(void *layer) {
+#if KL_ENABLE_RUNTIME
+    return kl_viewmtl_start(layer);
+#else
+    (void)layer;
+    return 0;
+#endif
+}
+
+int KLiOSRuntimePresentMetal(int width, int height) {
+#if KL_ENABLE_RUNTIME
+    return kl_viewmtl_present(width, height);
+#else
+    (void)width; (void)height;
+    return 0;
+#endif
+}
+
+void KLiOSRuntimeStopMetal(void) {
+#if KL_ENABLE_RUNTIME
+    kl_viewmtl_stop();
 #endif
 }
