@@ -8,6 +8,9 @@ on:
     paths:
       - "ios/**"
       - "runtime/**"
+      - "Makefile"
+      - "visionos/Sources/**"
+      - "visionos/targets.py"
       - ".github/workflows/ios-device.yml"
 
 permissions:
