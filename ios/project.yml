@@ -16,7 +16,7 @@ settings:
     SWIFT_OBJC_BRIDGING_HEADER: "Sources/KLiOSRuntimeBridge.h"
     GCC_PREPROCESSOR_DEFINITIONS:
       - "$(inherited)"
-      - "KL_ENABLE_RUNTIME=0"
+      - "KL_ENABLE_RUNTIME=1"
     HEADER_SEARCH_PATHS:
       - "$(inherited)"
       - "$(SRCROOT)/../runtime"
@@ -34,8 +34,12 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+        excludes:
+          - KLiOSSDLMain.m
     dependencies:
       - framework: build/SDL3.xcframework
+        embed: true
+      - framework: build/KleptonRuntime.framework
         embed: true
     info:
       path: Info.plist
