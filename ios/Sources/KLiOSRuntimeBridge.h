@@ -10,6 +10,9 @@ typedef struct {
 
 FOUNDATION_EXPORT void KLiOSRuntimeSetHeadPose(KLiOSPose7 pose, double monotonicTime);
 FOUNDATION_EXPORT void KLiOSRuntimeSetControllerPose(int hand, KLiOSPose7 pose);
+FOUNDATION_EXPORT int KLiOSRuntimePublishHandSnapshot(int hand,
+    const float *jointXYZConfidence, uint32_t jointCount,
+    double monotonicTime, int tracked);
 FOUNDATION_EXPORT void KLiOSRuntimeSetControllerInput(int hand, uint32_t buttons,
     uint32_t touches, float indexTrigger, float handTrigger, float stickX, float stickY);
 FOUNDATION_EXPORT int KLiOSRuntimeBoot(NSString *resourcesPath, NSString *containerPath);
