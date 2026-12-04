@@ -28,6 +28,10 @@ settings:
       - "$(SRCROOT)/../runtime/guest"
       - "$(SRCROOT)/../runtime/diag"
       - "$(SRCROOT)/../visionos/Sources"
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    from: 0.9.19
 targets:
   KleptonIOS:
     type: application
@@ -37,6 +41,8 @@ targets:
         excludes:
           - KLiOSSDLMain.m
     dependencies:
+      - package: ZIPFoundation
+        product: ZIPFoundation
       - framework: build/SDL3.xcframework
         embed: true
       - framework: build/KleptonRuntime.framework
