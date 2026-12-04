@@ -1,7 +1,9 @@
 import Combine
 import SwiftUI
 import MetalKit
+import UniformTypeIdentifiers
 
+@main
 struct KleptonIOSApp: App {
     var body: some Scene {
         WindowGroup {
@@ -19,7 +21,9 @@ struct KLiOSRootView: View {
     @State private var handX = 0.0
     @State private var handY = 0.0
     @State private var handDepth = 0.55
-    @State private var runtimeMessage = "Runtime disabled in frontend-only build"
+    @State private var runtimeMessage = "Runtime is ready to configure"
+    @State private var showPackageImporter = false
+    @State private var packageMessage = "No Beat Saber data imported"
 
     var body: some View {
         VStack(spacing: 10) {
@@ -76,6 +80,8 @@ struct KLiOSRootView: View {
             if simulator { simulatorPanel }
 
             HStack {
+                Button("Import Beat Saber data") { showPackageImporter = true }
+                    .buttonStyle(.bordered)
                 Toggle("Simulation controls", isOn: $simulator)
                     .onChange(of: simulator) { enabled in
                         tracking.setSimulationEnabled(enabled)
@@ -95,10 +101,15 @@ struct KLiOSRootView: View {
                     }
                 }.buttonStyle(.borderedProminent)
             }
+            Text(packageMessage).font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(runtimeMessage).font(.caption2.monospaced()).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(14).background(Color.black)
+        .fileImporter(isPresented: $showPackageImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
+            importBeatSaberPackage(result)
+        }
         .onAppear {
             #if targetEnvironment(simulator)
             simulator = true
@@ -124,6 +135,50 @@ struct KLiOSRootView: View {
         .onChange(of: handX) { _ in updateSimulation() }
         .onChange(of: handY) { _ in updateSimulation() }
         .onChange(of: handDepth) { _ in updateSimulation() }
+    }
+
+
+    /// Import the non-code game data into the app's writable container.
+    /// Translated guest libraries must be embedded in the app at build time;
+    /// iOS does not permit loading newly generated executable code from Documents.
+    private func importBeatSaberPackage(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            packageMessage = "Import failed: \(error.localizedDescription)"
+        case .success(let urls):
+            guard let source = urls.first else { return }
+            let accessed = source.startAccessingSecurityScopedResource()
+            defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+            let fm = FileManager.default
+            let apk = source.appendingPathComponent("beatsaber.apk")
+            let assets = source.appendingPathComponent("assets", isDirectory: true)
+            guard fm.fileExists(atPath: apk.path), fm.fileExists(atPath: assets.path) else {
+                packageMessage = "Folder must contain beatsaber.apk and assets/"
+                return
+            }
+            do {
+                let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                let target = docs.appendingPathComponent("beatsaber", isDirectory: true)
+                try fm.createDirectory(at: target, withIntermediateDirectories: true)
+                let targetAssets = target.appendingPathComponent("assets", isDirectory: true)
+                if fm.fileExists(atPath: targetAssets.path) { try fm.removeItem(at: targetAssets) }
+                try fm.copyItem(at: assets, to: targetAssets)
+                let targetAPK = docs.appendingPathComponent("beatsaber.apk")
+                if fm.fileExists(atPath: targetAPK.path) { try fm.removeItem(at: targetAPK) }
+                try fm.copyItem(at: apk, to: targetAPK)
+                let obbSource = source.appendingPathComponent("obb", isDirectory: true)
+                if fm.fileExists(atPath: obbSource.path) {
+                    let files = docs.appendingPathComponent("android-files", isDirectory: true)
+                    let obbTarget = files.appendingPathComponent("obb", isDirectory: true)
+                    try fm.createDirectory(at: files, withIntermediateDirectories: true)
+                    if fm.fileExists(atPath: obbTarget.path) { try fm.removeItem(at: obbTarget) }
+                    try fm.copyItem(at: obbSource, to: obbTarget)
+                }
+                packageMessage = "Imported APK + assets. Guest code frameworks are a separate build-time requirement."
+            } catch {
+                packageMessage = "Import failed: \(error.localizedDescription)"
+            }
+        }
     }
 
     private var simulatorPanel: some View {
