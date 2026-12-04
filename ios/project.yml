@@ -13,7 +13,7 @@ settings:
     ENABLE_PREVIEWS: "YES"
     CLANG_ENABLE_MODULES: "YES"
     CLANG_CXX_LANGUAGE_STANDARD: "c++20"
-    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited)"
+    SWIFT_OBJC_BRIDGING_HEADER: "Sources/KLiOSRuntimeBridge.h"
     GCC_PREPROCESSOR_DEFINITIONS:
       - "$(inherited)"
       - "KL_ENABLE_RUNTIME=0"
@@ -47,6 +47,3 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         MTL_FAST_MATH: YES
         SWIFT_OPTIMIZATION_LEVEL: "-Onone"
-    scheme:
-      test:
-        config: Debug
