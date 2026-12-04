@@ -95,12 +95,13 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         ]
         let simulatedHands = (0..<2).map { side -> KLiOSHandState in
             let mirror: Float = side == 0 ? -1 : 1
+            let handOrigin = origin + SIMD3<Float>(side == 0 ? -0.18 : 0.18, 0, 0)
             let joints = zip(names, offsets).map { name, offset in
                 KLiOSHandJoint(id: name,
-                               position: origin + SIMD3<Float>(offset.x * mirror, offset.y, offset.z),
+                               position: handOrigin + SIMD3<Float>(offset.x * mirror, offset.y, offset.z),
                                confidence: 1)
             }
-            let wrist = KLiOSPose(position: origin,
+            let wrist = KLiOSPose(position: handOrigin,
                                   orientation: simd_quatf(angle: 0, axis: SIMD3<Float>(0,1,0)),
                                   confidence: 1)
             return KLiOSHandState(isTracked: true, wristPose: wrist,
@@ -146,7 +147,7 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         visionQueue.async {
             do {
                 let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer,
-                                                    orientation: .right, options: [:])
+                                                    orientation: .up, options: [:])
                 try handler.perform([self.request])
                 let observations = self.request.results ?? []
                 var result = [KLiOSHandState(), KLiOSHandState()]
