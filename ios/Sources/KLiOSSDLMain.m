@@ -1,4 +1,3 @@
-#define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #import "KleptonIOS-Swift.h"
@@ -9,51 +8,28 @@ typedef struct {
     KLiOSSDLBridge *tracking;
 } KLiOSSDLState;
 
-SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
-    (void)argc; (void)argv;
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
-        return SDL_APP_FAILURE;
-    }
-    KLiOSSDLState *state = SDL_calloc(1, sizeof(*state));
-    if (!state) return SDL_APP_FAILURE;
-    state->tracking = [[KLiOSSDLBridge alloc] init];
-    state->window = SDL_CreateWindow("Klepton iOS — mono viewer", 0, 0,
-                                     SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (!state->window) {
-        SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
-        [state->tracking stop];
-        SDL_free(state);
-        return SDL_APP_FAILURE;
-    }
-    state->renderer = SDL_CreateRenderer(state->window, NULL);
-    if (!state->renderer) {
-        SDL_Log("SDL_CreateRenderer failed: %s", SDL_GetError());
-        SDL_DestroyWindow(state->window);
-        [state->tracking stop];
-        SDL_free(state);
-        return SDL_APP_FAILURE;
-    }
-    SDL_SetRenderVSync(state->renderer, 1);
-    *appstate = state;
-    return SDL_APP_CONTINUE;
-}
+static KLiOSSDLState *gState = NULL;
 
-SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
-    (void)appstate;
-    if (event->type == SDL_EVENT_QUIT) return SDL_APP_SUCCESS;
-    return SDL_APP_CONTINUE;
-}
+static void KLiOSShowFrame(void *userdata) {
+    KLiOSSDLState *state = (KLiOSSDLState *)userdata;
+    if (!state || !state->renderer) return;
 
-SDL_AppResult SDL_AppIterate(void *appstate) {
-    KLiOSSDLState *state = (KLiOSSDLState *)appstate;
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_EVENT_QUIT ||
+            event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+            [state->tracking stop];
+            return;
+        }
+    }
+
     int width = 0, height = 0;
     SDL_GetRenderOutputSize(state->renderer, &width, &height);
     SDL_SetRenderDrawColor(state->renderer, 7, 10, 18, 255);
     SDL_RenderClear(state->renderer);
 
-    // Monoscopic diagnostic viewer: a single render target, not SBS and not yet
-    // the guest's eye texture. Optical landmarks are overlaid in camera space.
+    // Monoscopic diagnostic viewer: one render target, not SBS and not yet
+    // the guest's eye texture. Vision landmarks are drawn in camera space.
     SDL_SetRenderDrawColor(state->renderer, 70, 110, 150, 255);
     SDL_RenderLine(state->renderer, width * 0.5f, height * 0.08f,
                    width * 0.5f, height * 0.92f);
@@ -75,16 +51,75 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
             SDL_RenderFillRect(state->renderer, &marker);
         }
     }
+
+    SDL_SetWindowTitle(state->window, [state->tracking statusText].UTF8String);
     SDL_RenderPresent(state->renderer);
-    return SDL_APP_CONTINUE;
 }
 
-void SDL_AppQuit(void *appstate, SDL_AppResult result) {
-    (void)result;
-    KLiOSSDLState *state = (KLiOSSDLState *)appstate;
-    if (!state) return;
-    [state->tracking stop];
-    if (state->renderer) SDL_DestroyRenderer(state->renderer);
-    if (state->window) SDL_DestroyWindow(state->window);
-    SDL_free(state);
+static bool KLiOSHandleAppEvent(void *userdata, SDL_Event *event) {
+    KLiOSSDLState *state = (KLiOSSDLState *)userdata;
+    if (!state) return true;
+    switch (event->type) {
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        case SDL_EVENT_DID_ENTER_BACKGROUND:
+            [state->tracking stop];
+            return false;
+        case SDL_EVENT_WILL_ENTER_FOREGROUND:
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+            [state->tracking resumeTracking];
+            return false;
+        case SDL_EVENT_TERMINATING:
+            [state->tracking stop];
+            return false;
+        case SDL_EVENT_LOW_MEMORY:
+            // Release camera/vision resources; ARKit will be restarted on resume.
+            [state->tracking stop];
+            return false;
+        default:
+            return true;
+    }
+}
+
+int main(int argc, char *argv[]) {
+    (void)argc; (void)argv;
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        SDL_Log("SDL_Init failed: %s", SDL_GetError());
+        return 1;
+    }
+
+    gState = SDL_calloc(1, sizeof(*gState));
+    if (!gState) return 2;
+    gState->tracking = [[KLiOSSDLBridge alloc] init];
+    gState->window = SDL_CreateWindow("Klepton iOS — mono viewer", 640, 480,
+                                      SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!gState->window) {
+        SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
+        [gState->tracking stop];
+        SDL_free(gState);
+        gState = NULL;
+        return 3;
+    }
+    gState->renderer = SDL_CreateRenderer(gState->window, NULL);
+    if (!gState->renderer) {
+        SDL_Log("SDL_CreateRenderer failed: %s", SDL_GetError());
+        SDL_DestroyWindow(gState->window);
+        [gState->tracking stop];
+        SDL_free(gState);
+        gState = NULL;
+        return 4;
+    }
+
+    SDL_SetEventFilter(KLiOSHandleAppEvent, gState);
+    if (!SDL_SetiOSAnimationCallback(gState->window, 1, KLiOSShowFrame, gState)) {
+        SDL_Log("SDL_SetiOSAnimationCallback failed: %s", SDL_GetError());
+        [gState->tracking stop];
+        SDL_DestroyRenderer(gState->renderer);
+        SDL_DestroyWindow(gState->window);
+        SDL_free(gState);
+        gState = NULL;
+        return 5;
+    }
+
+    // iOS owns the run loop. SDL invokes KLiOSShowFrame from its animation callback.
+    return 0;
 }
