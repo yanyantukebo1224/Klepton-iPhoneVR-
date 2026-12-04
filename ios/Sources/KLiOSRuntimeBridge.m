@@ -7,6 +7,7 @@
 #if KL_ENABLE_RUNTIME
 #include "kl_app.h"
 #include "kl_ovrp.h"
+#include "kl_hand_tracking.h"
 #include "kl_view_mtl.h"
 #endif
 
@@ -26,6 +27,18 @@ void KLiOSRuntimeSetControllerPose(int hand, KLiOSPose7 p) {
                           p.qx, p.qy, p.qz, p.qw);
 #else
     (void)hand; (void)p;
+#endif
+}
+
+int KLiOSRuntimePublishHandSnapshot(int hand, const float *jointXYZConfidence,
+    uint32_t jointCount, double monotonicTime, int tracked) {
+#if KL_ENABLE_RUNTIME
+    return kl_hand_tracking_publish(hand, jointXYZConfidence,
+                                    (size_t)jointCount, monotonicTime, tracked);
+#else
+    (void)hand; (void)jointXYZConfidence; (void)jointCount;
+    (void)monotonicTime; (void)tracked;
+    return 0;
 #endif
 }
 
