@@ -15,6 +15,7 @@
 #include <mach/mach.h>   // vm_read_overwrite — probe a guest pointer without faulting
 #include "klepton.h"
 #include "kl_ovrp.h"
+#include "kl_hand_tracking.h"
 #include "../guest/kl_driver.h"
 // kl_glfb_note_eye_texture (the capture's eye-FBO seam) and
 // kl_glfb_last_render_stage (which stage the guest actually drew into — see
@@ -945,42 +946,11 @@ static uint64_t klovrp_GetFoveationEyeTrackedSupported(int *out) {
 }
 
 // ---------------------------------------------------------------------------
-// The capability sweep, and why every one of it needs its own function.
-//
-// OVRManager reads a row of predicates while it builds the camera rig — is eye
-// / face / body / hand tracking ENABLED, is the foveation gaze-driven, is it
-// dynamic, does the panel dim locally, is the headset in 3DoF mode, can the GPU
-// be polled. In OVRPlugin.cs every one of them has the SAME shape,
-// `ovrpResult f(ovrpBool *)`: a Result return and one out-parameter. And every
-// one of them is FALSE here — this runtime presents Touch controllers, a fixed
-// rate map and no tracker of any kind behind those names.
-//
-// `ovrp_GetHandTrackingEnabled` is the one that was FATAL. The Last Clockwinder
-// reached the frame pump, composited 1693 frames, and then died on
-//
-//     [klepton] fatal: guest called unimplemented OVRPlugin entry point
-//               'ovrp_GetHandTrackingEnabled', from ?+0x0
-//
-// — from IL2CPP'd managed code, which is why the caller resolves to nothing.
-// The rest of the row is answered WITH it for the reason g_ovrp_layer_no gives
-// about layers: a sweep answered one call at a time only moves the abort to the
-// right, and costs a session in the headset per step.
-//
-// These are real table entries and NOT names in g_ovrp_bool_no, which is where
-// a first draft put them, and the difference is the out-parameter. The shared
-// lists are served through kl_named_stub, which puts the entry point's NAME in
-// x0 — so the guest's first argument, the `ovrpBool *`, is gone by the time the
-// handler runs. That is exactly why klovrp_ok / _yes / _no / _hand_unsupported
-// all read no argument and write no out-parameter. A predicate answered that way
-// returns Success and leaves the caller's Bool holding whatever was on its
-// stack; today's wrapper happens to initialise it (`Bool val = Bool.False;`),
-// which is a property of one version of one C# file and not something to build
-// on. A direct entry keeps the pointer, so the zero is really written.
-//
-// One function per name rather than one shared function, because the surface
-// report attributes calls by the name the handler passes to ovrp_hit — sharing
-// would file the whole sweep under whichever name was typed, and that report is
-// how the next wall gets found.
+// The capability sweep. Hand tracking is the exception: Vision is an
+// active provider, so GetHandTrackingEnabled reports true and the guest can
+// begin polling GetHandState. Eye/face/body/foveation capabilities remain off.
+// Every predicate has the native shape ovrpResult f(ovrpBool *); these direct
+// handlers preserve the out pointer instead of routing through name-only stubs.
 #define KLOVRP_CAPABILITY_OFF(nm)                                              \
     static uint64_t klovrp_##nm(int32_t *out) {                                \
         ovrp_hit("ovrp_" #nm);                                                 \
@@ -988,7 +958,13 @@ static uint64_t klovrp_GetFoveationEyeTrackedSupported(int *out) {
         return OVRP_SUCCESS;                                                   \
     }
 
-KLOVRP_CAPABILITY_OFF(GetHandTrackingEnabled)
+static uint64_t klovrp_GetHandTrackingEnabled(int32_t *out) {
+    ovrp_hit("ovrp_GetHandTrackingEnabled");
+    if (!out) return OVRP_FAIL_INVALID_PARAM;
+    /* Vision is the active optical hand provider; tracking may be temporarily lost. */
+    *out = 1;
+    return OVRP_SUCCESS;
+}
 KLOVRP_CAPABILITY_OFF(GetEyeTrackingSupported)
 KLOVRP_CAPABILITY_OFF(GetEyeTrackingEnabled)
 KLOVRP_CAPABILITY_OFF(GetFaceTrackingSupported)
@@ -9790,39 +9766,10 @@ static int32_t klovrp_GetDeviceExtensionsVk(const char **names, int *count) {
     return OVRP_SUCCESS;
 }
 
-// The hand-SKELETON family (BONELAB). Distinct from the node poses this file
-// already answers: this is the 64-bone finger rig, asked for once at startup.
-//
-//   0x12b3c0 <ovrp_GetSkeleton2>:
-//    mov w1, w0 / cmp w1, #3 / b.hi -> -1001     (skeletonType, 0..3)
-//     cbz x2 -> -1001                             (the out struct is required)
-//     ...no singleton -> -1002
-//
-// so it is `ovrpResult f(ovrpSkeletonType, ovrpSkeleton2 *)`.
-//
-// Refused, and deliberately without writing the out struct. Every other
-// out-parameter in this file is filled, but that rule cannot be followed here
-// honestly: `ovrpSkeleton2`
-// is a large struct whose layout is NOT available anywhere in this APK (no DWARF
-// for it, and the C# side is IL2CPP'd), so zeroing it would mean guessing a size
-// and memset-ing that many bytes of the caller's stack. A guessed size is a
-// stack smash; a refusal is a code path the caller already has.
-//
-// It is safe here because the caller CHECKS: OVRPlugin's C# wrapper is
-// `return ovrp_GetSkeleton2(t, out s) == Result.Success`, so a negative result
-// is a `false` return and the guest skips its skeleton setup. A guest that
-// ignores the result gets garbage bones rather than a crash; the fix then is to
-// find the layout, not to invent one.
-// The whole family answers the same way, so it is one function rather than one
-// per entry point. That normally does not hold — a numbered suffix marks an ABI
-// change, so `ovrp_Foo` and `ovrp_Foo2` must not be assumed to share a shape. It
-// is safe HERE and only here because this handler
-// reads no argument and writes no out-parameter: it returns a constant negative
-// whatever the calling convention is, so there is no shape to get wrong.
-//
-// Each name is still listed explicitly rather than matched by prefix, so a new
-// `ovrp_Hand*` in a future SDK lands on the fail-closed abort-by-name and gets
-// classified deliberately.
+// GetSkeleton / GetSkeleton2 / GetHandState use the exact managed layouts
+// mirrored below. The remaining newer hand API variants are deliberately
+// fail-closed until their own ABI is measured; never reuse a numbered sibling's
+// signature merely because the names look related.
 static int32_t klovrp_hand_unsupported(void) { return OVRP_FAIL_UNSUPPORTED; }
 
 // The haptics SDK's parametric extension probe (Deadpool VR's libhaptics_sdk.so
@@ -9858,10 +9805,335 @@ static int32_t klovrp_parametric_unsupported(void) { return OVRP_FAIL_UNSUPPORTE
 // engine does not.
 static int32_t klovrp_body_unsupported(void) { return OVRP_FAIL_UNSUPPORTED; }
 
-static int32_t klovrp_GetSkeleton2(int skeleton_type, void *out) {
-    if (skeleton_type < 0 || skeleton_type > 3 || !out) return OVRP_FAIL_INVALID_PARAM;
-    return OVRP_FAIL_UNSUPPORTED;
+
+/* OVRPlugin hand ABI, mirrored from the sequential managed layouts in OVRP
+ * 1.44 (HandStateInternal) and OVRP 1.55 (Skeleton2Internal).
+ *
+ * Bone: int32 id, int16 parent, 2-byte ABI padding, Posef (Quatf + Vector3f)
+ *       = 36 bytes.
+ * BoneCapsule: int16 index, 2-byte ABI padding, Vector3f, Vector3f, float
+ *       = 32 bytes.
+ * Skeleton2Internal: 12-byte header + 70 Bone + 19 BoneCapsule = 3140.
+ * HandStateInternal: 512 bytes, including the two trailing doubles.
+ */
+typedef struct {
+    float x, y, z;
+} kl_ovrp_vec3f;
+
+typedef struct {
+    float x, y, z, w;
+} kl_ovrp_quatf;
+
+typedef struct {
+    kl_ovrp_quatf orientation;
+    kl_ovrp_vec3f position;
+} kl_ovrp_posef;
+
+typedef struct {
+    int32_t id;
+    int16_t parent_bone_index;
+    kl_ovrp_posef pose;
+} kl_ovrp_bone;
+
+typedef struct {
+    int16_t bone_index;
+    kl_ovrp_vec3f start_point;
+    kl_ovrp_vec3f end_point;
+    float radius;
+} kl_ovrp_bone_capsule;
+
+typedef struct {
+    int32_t type;
+    uint32_t num_bones;
+    uint32_t num_bone_capsules;
+    kl_ovrp_bone bones[70];
+    kl_ovrp_bone_capsule bone_capsules[19];
+} kl_ovrp_skeleton2_internal;
+
+typedef struct {
+    int32_t type;
+    uint32_t num_bones;
+    uint32_t num_bone_capsules;
+    kl_ovrp_bone bones[24];
+    kl_ovrp_bone_capsule bone_capsules[19];
+} kl_ovrp_skeleton_internal;
+
+typedef struct {
+    int32_t status;
+    kl_ovrp_posef root_pose;
+    kl_ovrp_quatf bone_rotations[24];
+    uint32_t pinches;
+    float pinch_strength[5];
+    kl_ovrp_posef pointer_pose;
+    float hand_scale;
+    int32_t hand_confidence;
+    int32_t finger_confidences[5];
+    double requested_timestamp;
+    double sample_timestamp;
+} kl_ovrp_hand_state_internal;
+
+_Static_assert(sizeof(kl_ovrp_posef) == 28, "OVR Posef ABI");
+_Static_assert(sizeof(kl_ovrp_bone) == 36, "OVR Bone ABI");
+_Static_assert(offsetof(kl_ovrp_bone, pose) == 8, "OVR Bone.Pose offset");
+_Static_assert(sizeof(kl_ovrp_bone_capsule) == 32, "OVR BoneCapsule ABI");
+_Static_assert(offsetof(kl_ovrp_bone_capsule, start_point) == 4, "OVR BoneCapsule.StartPoint offset");
+_Static_assert(offsetof(kl_ovrp_bone_capsule, end_point) == 16, "OVR BoneCapsule.EndPoint offset");
+_Static_assert(offsetof(kl_ovrp_bone_capsule, radius) == 28, "OVR BoneCapsule.Radius offset");
+_Static_assert(offsetof(kl_ovrp_skeleton2_internal, bones) == 12, "OVRP 1.55 Skeleton2.Bones offset");
+_Static_assert(offsetof(kl_ovrp_skeleton2_internal, bone_capsules) == 2532, "OVRP 1.55 Skeleton2.Capsules offset");
+_Static_assert(sizeof(kl_ovrp_skeleton2_internal) == 3140, "OVRP 1.55 Skeleton2Internal ABI");
+_Static_assert(offsetof(kl_ovrp_skeleton_internal, bone_capsules) == 876, "OVRP 1.44 Skeleton.Capsules offset");
+_Static_assert(sizeof(kl_ovrp_skeleton_internal) == 1484, "OVRP 1.44 Skeleton ABI");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, root_pose) == 4, "OVRP HandState.RootPose offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, bone_rotations) == 32, "OVRP HandState.BoneRotations offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, pinches) == 416, "OVRP HandState.Pinches offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, pinch_strength) == 420, "OVRP HandState.PinchStrength offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, pointer_pose) == 440, "OVRP HandState.PointerPose offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, hand_scale) == 468, "OVRP HandState.HandScale offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, hand_confidence) == 472, "OVRP HandState.HandConfidence offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, finger_confidences) == 476, "OVRP HandState.FingerConfidences offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, requested_timestamp) == 496, "OVRP HandState.RequestedTimeStamp offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, sample_timestamp) == 504, "OVRP HandState.SampleTimeStamp offset");
+_Static_assert(sizeof(kl_ovrp_hand_state_internal) == 512, "OVRP 1.44 HandStateInternal ABI");
+
+static const int16_t g_ovrp_hand_parent[24] = {
+    -1, 0, 0, 2, 3, 4, 0, 6, 7, 0, 9, 10,
+    0, 12, 13, 0, 15, 16, 17, 5, 8, 11, 14, 18
+};
+
+static kl_ovrp_quatf klovrp_q_identity(void) {
+    return (kl_ovrp_quatf){0.0f, 0.0f, 0.0f, 1.0f};
 }
+
+static kl_ovrp_quatf klovrp_q_from_kl(kl_hand_quat q) {
+    return (kl_ovrp_quatf){q.x, q.y, q.z, q.w};
+}
+
+static kl_ovrp_quatf klovrp_q_mul(kl_ovrp_quatf a, kl_ovrp_quatf b) {
+    return (kl_ovrp_quatf){
+        a.w*b.x + a.x*b.w + a.y*b.z - a.z*b.y,
+        a.w*b.y - a.x*b.z + a.y*b.w + a.z*b.x,
+        a.w*b.z + a.x*b.y - a.y*b.x + a.z*b.w,
+        a.w*b.w - a.x*b.x - a.y*b.y - a.z*b.z
+    };
+}
+
+static kl_ovrp_quatf klovrp_q_inverse(kl_ovrp_quatf q) {
+    float n = q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w;
+    if (!isfinite(n) || n < 1.0e-8f) return klovrp_q_identity();
+    return (kl_ovrp_quatf){-q.x/n, -q.y/n, -q.z/n, q.w/n};
+}
+
+static kl_ovrp_vec3f klovrp_v_sub(kl_ovrp_vec3f a, kl_ovrp_vec3f b) {
+    return (kl_ovrp_vec3f){a.x-b.x, a.y-b.y, a.z-b.z};
+}
+
+static kl_ovrp_vec3f klovrp_v_rotate(kl_ovrp_quatf q, kl_ovrp_vec3f v) {
+    kl_ovrp_quatf p = {v.x, v.y, v.z, 0.0f};
+    kl_ovrp_quatf r = klovrp_q_mul(klovrp_q_mul(q, p), klovrp_q_inverse(q));
+    return (kl_ovrp_vec3f){r.x, r.y, r.z};
+}
+
+static float klovrp_v_length(kl_ovrp_vec3f v) {
+    return sqrtf(v.x*v.x + v.y*v.y + v.z*v.z);
+}
+
+/* The managed hand skeleton uses FromFlippedX* for its local bone transforms.
+ * Reflection of a rotation across X is S*R*S, i.e. (x,-y,-z,w). */
+static kl_ovrp_quatf klovrp_hand_flip_x_quat(kl_ovrp_quatf q) {
+    return (kl_ovrp_quatf){q.x, -q.y, -q.z, q.w};
+}
+
+static void klovrp_hand_snapshot_bones(const kl_hand_tracking_snapshot *s,
+                                        kl_ovrp_bone bones[24]) {
+    for (int i = 0; i < 24; ++i) {
+        int parent = g_ovrp_hand_parent[i];
+        kl_ovrp_quatf world_q = klovrp_q_from_kl(s->world_bone_frames[i]);
+        kl_ovrp_vec3f world_p = {
+            s->world_bone_positions[i][0],
+            s->world_bone_positions[i][1],
+            s->world_bone_positions[i][2]
+        };
+        kl_ovrp_quatf local_q = klovrp_q_identity();
+        kl_ovrp_vec3f local_p = {0.0f, 0.0f, 0.0f};
+
+        if (parent >= 0) {
+            kl_ovrp_quatf parent_q = klovrp_q_from_kl(s->world_bone_frames[parent]);
+            kl_ovrp_vec3f parent_p = {
+                s->world_bone_positions[parent][0],
+                s->world_bone_positions[parent][1],
+                s->world_bone_positions[parent][2]
+            };
+            kl_ovrp_quatf inv_parent = klovrp_q_inverse(parent_q);
+            local_q = klovrp_q_mul(inv_parent, world_q);
+            local_p = klovrp_v_rotate(inv_parent, klovrp_v_sub(world_p, parent_p));
+        }
+
+        bones[i].id = i; /* OVRPlugin.BoneId.Hand_WristRoot .. Hand_PinkyTip */
+        bones[i].parent_bone_index = (int16_t)parent;
+        bones[i].pose.orientation = klovrp_hand_flip_x_quat(local_q);
+        bones[i].pose.position = (kl_ovrp_vec3f){-local_p.x, local_p.y, local_p.z};
+    }
+}
+
+static void klovrp_hand_capsules(const kl_ovrp_bone bones[24],
+                                 kl_ovrp_bone_capsule capsules[19],
+                                 float palm_width) {
+    for (int i = 0; i < 19; ++i) {
+        float length = 0.025f;
+        for (int child = 1; child < 24; ++child) {
+            if (g_ovrp_hand_parent[child] == i) {
+                /* Local child translation is expressed in this bone's frame. */
+                kl_ovrp_vec3f p = bones[child].pose.position;
+                length = klovrp_v_length(p);
+                break;
+            }
+        }
+        if (i == 1 && length < 0.005f) length = 0.035f;
+        if (!isfinite(length) || length < 0.004f) length = 0.012f;
+        float radius = palm_width * (i == 0 ? 0.105f : 0.045f);
+        if (!isfinite(radius) || radius < 0.002f) radius = 0.0035f;
+        capsules[i].bone_index = (int16_t)i;
+        capsules[i].start_point = (kl_ovrp_vec3f){0.0f, 0.0f, 0.0f};
+        capsules[i].end_point = (kl_ovrp_vec3f){
+            0.0f, i == 1 ? -length : length, 0.0f
+        };
+        capsules[i].radius = radius;
+    }
+}
+
+static int klovrp_hand_build_skeleton(int skeleton_type, void *out, int extended) {
+    if (!out || skeleton_type < 0 || skeleton_type > 3)
+        return OVRP_FAIL_INVALID_PARAM;
+    if (skeleton_type > 1)
+        return OVRP_FAIL_UNSUPPORTED;
+
+    kl_hand_tracking_snapshot bind;
+    if (!kl_hand_tracking_default_snapshot(skeleton_type, &bind))
+        return OVRP_FAIL_UNSUPPORTED;
+
+    kl_ovrp_bone bones[24];
+    kl_ovrp_bone_capsule capsules[19];
+    klovrp_hand_snapshot_bones(&bind, bones);
+    klovrp_hand_capsules(bones, capsules, bind.palm_width_metres);
+
+    if (extended) {
+        kl_ovrp_skeleton2_internal value;
+        memset(&value, 0, sizeof(value));
+        value.type = skeleton_type;
+        value.num_bones = 24;
+        value.num_bone_capsules = 19;
+        memcpy(value.bones, bones, sizeof(bones));
+        memcpy(value.bone_capsules, capsules, sizeof(capsules));
+        memcpy(out, &value, sizeof(value));
+    } else {
+        kl_ovrp_skeleton_internal value;
+        memset(&value, 0, sizeof(value));
+        value.type = skeleton_type;
+        value.num_bones = 24;
+        value.num_bone_capsules = 19;
+        memcpy(value.bones, bones, sizeof(bones));
+        memcpy(value.bone_capsules, capsules, sizeof(capsules));
+        memcpy(out, &value, sizeof(value));
+    }
+    return OVRP_SUCCESS;
+}
+
+static kl_ovrp_quatf klovrp_pointer_orientation(const kl_hand_tracking_snapshot *s) {
+    /* Bone frames use local +Y along the finger. Rotate the pointer's local
+     * +Z axis onto -Y so Unity's FromFlippedZ conversion points +Z down the
+     * index finger. */
+    const float h = 0.70710678118f;
+    kl_ovrp_quatf point_from_bone = {h, 0.0f, 0.0f, h}; /* +90 degrees about X */
+    return klovrp_q_mul(klovrp_q_from_kl(s->world_bone_frames[8]),
+                        point_from_bone);
+}
+
+static uint32_t klovrp_finger_confidence(const kl_hand_tracking_snapshot *s,
+                                          int finger) {
+    static const int joints[5][4] = {
+        {1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10, 11, 12},
+        {13, 14, 15, 16}, {17, 18, 19, 20}
+    };
+    float sum = 0.0f;
+    int count = 0;
+    for (int i = 0; i < 4; ++i) {
+        float c = s->joints[joints[finger][i]].confidence;
+        if (c >= 0.15f) { sum += c; count++; }
+    }
+    return count >= 3 && sum / (float)count >= 0.50f
+        ? (uint32_t)0x3f800000u : 0u; /* TrackingConfidence.High / Low */
+}
+
+static int32_t klovrp_GetHandState(int step, int hand, void *out) {
+    ovrp_hit("ovrp_GetHandState");
+    if (!out || hand < 0 || hand > 1 || step < 0 || step > 1)
+        return OVRP_FAIL_INVALID_PARAM;
+
+    double now = klovrp_mono_now();
+    kl_hand_tracking_snapshot s;
+    if (!kl_hand_tracking_read(hand, now, 0.22, &s))
+        return OVRP_FAIL_UNSUPPORTED;
+
+    kl_ovrp_hand_state_internal state;
+    memset(&state, 0, sizeof(state));
+    state.status = (1 << 0); /* HandTracked */
+    int pointer_valid = (s.valid_bone_mask & (1u << 8)) != 0;
+    if (pointer_valid) state.status |= (1 << 1); /* InputStateValid */
+
+    state.root_pose.orientation = klovrp_q_from_kl(s.world_bone_frames[0]);
+    state.root_pose.position = (kl_ovrp_vec3f){
+        s.world_bone_positions[0][0], s.world_bone_positions[0][1],
+        s.world_bone_positions[0][2]
+    };
+
+    for (int i = 0; i < 24; ++i) {
+        int parent = g_ovrp_hand_parent[i];
+        kl_ovrp_quatf local = klovrp_q_identity();
+        if (i > 0 && (s.valid_bone_mask & (1u << i)) &&
+            parent >= 0 && (s.valid_bone_mask & (1u << parent))) {
+            kl_ovrp_quatf parent_q = klovrp_q_from_kl(s.world_bone_frames[parent]);
+            kl_ovrp_quatf bone_q = klovrp_q_from_kl(s.world_bone_frames[i]);
+            local = klovrp_q_mul(klovrp_q_inverse(parent_q), bone_q);
+        }
+        state.bone_rotations[i] = klovrp_hand_flip_x_quat(local);
+    }
+
+    state.pinches = s.pinch_mask & 0x1fu;
+    for (int i = 0; i < 5; ++i) {
+        state.pinch_strength[i] = s.pinch_strength[i];
+        state.finger_confidences[i] =
+            (int32_t)klovrp_finger_confidence(&s, i);
+    }
+
+    state.pointer_pose.orientation = pointer_valid
+        ? klovrp_pointer_orientation(&s) : klovrp_q_identity();
+    state.pointer_pose.position = pointer_valid
+        ? (kl_ovrp_vec3f){s.world_bone_positions[20][0],
+                          s.world_bone_positions[20][1],
+                          s.world_bone_positions[20][2]}
+        : state.root_pose.position;
+    state.hand_scale = s.palm_width_metres > 0.001f
+        ? fminf(1.4f, fmaxf(0.6f, s.palm_width_metres / 0.085f)) : 1.0f;
+    state.hand_confidence = s.hand_confidence >= 0.50f
+        ? (int32_t)0x3f800000u : 0;
+    state.requested_timestamp = now;
+    state.sample_timestamp = s.timestamp;
+
+    memcpy(out, &state, sizeof(state));
+    return OVRP_SUCCESS;
+}
+
+static int32_t klovrp_GetSkeleton(int skeleton_type, void *out) {
+    ovrp_hit("ovrp_GetSkeleton");
+    return klovrp_hand_build_skeleton(skeleton_type, out, 0);
+}
+
+static int32_t klovrp_GetSkeleton2(int skeleton_type, void *out) {
+    ovrp_hit("ovrp_GetSkeleton2");
+    return klovrp_hand_build_skeleton(skeleton_type, out, 1);
+}
+
 
 static const char g_ovrp_handle[] = "klepton-ovrplugin";
 
@@ -10449,12 +10721,11 @@ static const struct { const char *name; void *fn; } g_ovrp_impl[] = {
     {"UnityGetAudioEffectDefinitions", (void *)klovrp_UnityGetAudioEffectDefinitions},
     {"JNI_OnLoad",        (void *)klovrp_JNI_OnLoad},
     {"ovrp_GetSkeleton2", (void *)klovrp_GetSkeleton2},
-    // ...and the rest of the hand-tracking surface, refused as a group. See
-    // klovrp_hand_unsupported for why one handler may serve numbered siblings
-    // here when it may not anywhere else in this file.
-    {"ovrp_GetSkeleton",  (void *)klovrp_hand_unsupported},
+    // Core hand tracking is implemented above. Numbered successors remain
+    // fail-closed until their distinct native layouts are measured.
+    {"ovrp_GetSkeleton",  (void *)klovrp_GetSkeleton},
     {"ovrp_GetSkeleton3", (void *)klovrp_hand_unsupported},
-    {"ovrp_GetHandState",  (void *)klovrp_hand_unsupported},
+    {"ovrp_GetHandState",  (void *)klovrp_GetHandState},
     {"ovrp_GetHandState2", (void *)klovrp_hand_unsupported},
     {"ovrp_GetControllerParametricProperties", (void *)klovrp_parametric_unsupported},
     {"ovrp_GetMesh",  (void *)klovrp_hand_unsupported},

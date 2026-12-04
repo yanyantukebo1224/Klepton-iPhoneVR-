@@ -1,0 +1,57 @@
+name: KleptonIOS
+options:
+  bundleIdPrefix: dev.klepton
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: "NO"
+    ENABLE_PREVIEWS: "YES"
+    CLANG_ENABLE_MODULES: "YES"
+    CLANG_CXX_LANGUAGE_STANDARD: "c++20"
+    SWIFT_OBJC_BRIDGING_HEADER: "Sources/KLiOSRuntimeBridge.h"
+    GCC_PREPROCESSOR_DEFINITIONS:
+      - "$(inherited)"
+      - "KL_ENABLE_RUNTIME=0"
+    HEADER_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/../runtime"
+      - "$(SRCROOT)/../runtime/jni"
+      - "$(SRCROOT)/../runtime/libc"
+      - "$(SRCROOT)/../runtime/gfx"
+      - "$(SRCROOT)/../runtime/xr"
+      - "$(SRCROOT)/../runtime/media"
+      - "$(SRCROOT)/../runtime/guest"
+      - "$(SRCROOT)/../runtime/diag"
+      - "$(SRCROOT)/../visionos/Sources"
+targets:
+  KleptonIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    dependencies:
+      - framework: build/SDL3.xcframework
+        embed: true
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Klepton iOS
+        NSCameraUsageDescription: "Camera access is used for AR head tracking and hand pose recognition."
+        NSMotionUsageDescription: "Motion data is used when a connected controller provides it."
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: true
+        GCSupportsControllerUserInteraction: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.klepton.ios
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        MTL_FAST_MATH: YES
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
