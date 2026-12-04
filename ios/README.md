@@ -39,3 +39,22 @@ The simulator starts with synthetic hand tracking. Drag on the SDL view to move 
 ## Runtime enablement
 
 The default project builds the frontend with `KL_ENABLE_RUNTIME=0`. After an iOS-compatible Klepton runtime framework exists, set `KL_ENABLE_RUNTIME=1`, add the framework to the project, and stage the runtime assets. Runtime boot is deliberately not attempted against an unbuilt visionOS binary.
+
+
+## GitHub Actions: iPhone device build
+
+The `.github/workflows/ios-device.yml` workflow runs on pushes to `feat/ios-frontend-input-stack` that touch `ios/`, `runtime/`, or the workflow itself, and can also be started manually from the Actions tab.
+
+The workflow:
+1. Installs XcodeGen on a macOS runner.
+2. Builds SDL3 for iPhoneOS and iOS Simulator when its xcframework is not already cached.
+3. Generates the Xcode project and builds the `generic/platform=iOS` Release target with code signing disabled.
+4. Packages the resulting `.app` as `KleptonIOS-unsigned.ipa` and uploads it as a 14-day Actions artifact.
+
+To run locally on a Mac, use:
+
+```sh
+bash ios/build-device.sh
+```
+
+**Important:** the Actions artifact is an unsigned IPA. It proves that the iPhoneOS app target compiled and packaged; it cannot be installed on an iPhone until it is signed with an Apple Development or Ad Hoc certificate and a matching provisioning profile. This workflow does not yet enable the guest runtime: `KL_ENABLE_RUNTIME=0` remains intentional until the iOS runtime and renderer dependencies are built and linked. A successful IPA build is therefore not yet proof of game launch.
