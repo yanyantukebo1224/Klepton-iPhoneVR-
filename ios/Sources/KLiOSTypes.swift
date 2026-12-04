@@ -1,16 +1,13 @@
 import Foundation
 import simd
 
-struct KLiOSPose: Equatable {
+struct KLiOSPose {
     var position: SIMD3<Float>
     var orientation: simd_quatf
     var confidence: Float
-
-    static let identity = KLiOSPose(
-        position: SIMD3<Float>(0, 1.6, 0),
-        orientation: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0)),
-        confidence: 0
-    )
+    static let identity = KLiOSPose(position: SIMD3<Float>(0, 1.6, 0),
+                                    orientation: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0)),
+                                    confidence: 0)
 }
 
 struct KLiOSHandJoint: Identifiable, Equatable {
@@ -19,7 +16,7 @@ struct KLiOSHandJoint: Identifiable, Equatable {
     var confidence: Float
 }
 
-struct KLiOSHandState: Equatable {
+struct KLiOSHandState {
     var isTracked = false
     var wristPose: KLiOSPose?
     var joints: [KLiOSHandJoint] = []
@@ -27,7 +24,7 @@ struct KLiOSHandState: Equatable {
     var depthIsEstimated = true
 }
 
-struct KLiOSControllerState: Equatable {
+struct KLiOSControllerState {
     var isConnected = false
     var vendorName = "No controller"
     var buttons: UInt32 = 0
