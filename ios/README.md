@@ -4,40 +4,38 @@ This target is an iPhone/iOS host for the existing Klepton C runtime. It is inte
 
 ## Current implementation scope
 
-- ARKit `ARSession` head pose (6DoF) provider.
-- Vision hand-pose recognition with a camera-ray/depth-prior 3D estimate. This is **not** a claim of ARKit-quality 3D hand tracking. It is independent of controller input and does not require Scene Depth.
-- GameController Joy-Con/controller discovery, button/axis input, and optional motion data.
-- Explicit fallback when a controller has no IMU: no fabricated orientation; hand wrist orientation can be associated when available, otherwise pose is marked unavailable while buttons remain usable.
-- Simulator controls that inject deterministic head, hand, and controller input without sensors or physical controllers.
-- MetalKit SBS preview renderer, initially showing a test pattern. When the runtime is enabled, the view hands its CAMetalLayer to the existing `kl_view_mtl.m` compositor through a display-link bridge; eye texture presentation remains gated on the iOS runtime and ANGLE being linked.
-- Optional C bridge to `kl_app_configure`, `kl_app_boot`, `kl_app_guest_start`, and the existing OVRPlugin pose/controller setters.
+- SDL3 is the application/window/rendering host. It uses SDL's standard iOS entry point plus `SDL_SetiOSAnimationCallback`; it does not transplant the desktop `kl_view.c` event loop into UIKit.
+- A fullscreen monoscopic diagnostic viewer draws Vision hand landmarks in camera-relative coordinates. This is stage ②'s single-eye viewer, not SBS or guest eye-texture output.
+- ARKit `ARSession` supplies world/head pose (6DoF).
+- Vision `VNDetectHumanHandPoseRequest` recognizes up to two hands and their 21 landmarks. Inference is throttled to 15 Hz, stale frames are not queued, and background processing is requested to reduce contention with rendering.
+- Vision's 2D landmarks are unprojected with camera intrinsics. Palm apparent width supplies a changing depth estimate; this is still an optical scale prior, not measured metric depth, and does not require Scene Depth.
+- GameController discovers Joy-Con/controllers and routes buttons, triggers, sticks, and optional motion independently from optical hand tracking. Controller IMU orientation overrides the optical palm orientation only when available; without IMU, Vision supplies orientation when a hand is visible. No fake quaternion is generated.
+- On iOS Simulator, synthetic hands are available; touch moves them and Q/W/A/S inject controller buttons for the two hands.
+- An SDL3 xcframework bootstrap script builds device and simulator slices and keeps the framework under `ios/build/`.
 
 ## Important boundaries
 
-1. Vision hand pose returns 2D image-space joints. This target unprojects them using camera intrinsics and a configurable depth prior. Without depth hardware/data, absolute hand depth is approximate. The code does not silently treat this estimate as measured depth.
-2. GameController motion is optional. A controller's buttons and sticks remain active when `controller.motion` is nil.
-3. The current runtime's public OVRPlugin seam accepts head pose, Touch-controller pose, and controller inputs, but does not expose a hand-skeleton/finger-joint injection API in `runtime/xr/kl_ovrp.h`. Finger joints are retained in the iOS input model; a guest-facing skeletal-hand ABI still needs to be added and mapped to the specific OVRPlugin hand APIs required by the target game.
-4. The SBS Metal renderer validates the stereo layout with a test pattern. The optional `KLiOSViewMtlPort.m` compiles the existing `kl_view_mtl.m` only when `KL_ENABLE_RUNTIME=1`; at that point the CAMetalLayer is handed to `kl_viewmtl_start/present`. The iOS build and eye-texture interop have not yet been validated.
-5. `kl_app.c` is compiled into the existing visionOS runtime target today. The bridge is guarded by `KL_ENABLE_RUNTIME`; enabling it requires an iOS-built runtime library and its headers. This branch does not claim that the runtime or ANGLE has already passed an iOS SDK build.
+1. Vision hand pose returns 2D image-space joints. The 3D positions are estimated using camera intrinsics and apparent palm scale. Absolute depth and hand orientation still need physical-device calibration.
+2. The current runtime's public OVRPlugin seam accepts head pose, Touch-controller pose, and controller inputs, but does not expose a hand-skeleton/finger-joint injection API in `runtime/xr/kl_ovrp.h`. Finger joints are retained in the iOS input model; a guest-facing skeletal-hand ABI still needs to be added and mapped to the specific OVRPlugin hand APIs required by the target game.
+3. The SDL3 viewer currently draws a monoscopic diagnostic overlay. It is not yet a rendered 3D guest scene and does not display guest eye textures.
+4. The runtime bridge is guarded by `KL_ENABLE_RUNTIME=0`; an iOS-built Klepton runtime and ANGLE integration are still required before guest boot is operational.
+5. SDL's `SDL_MAIN_USE_CALLBACKS` path is intentionally not used here. An open SDL issue documents an iOS black-screen report in that mode outside the Xcode debugger; the SDL iOS guide documents `SDL_SetiOSAnimationCallback` for yielding to the iOS run loop.
 
 ## Build
 
-Use XcodeGen with a recent Xcode that includes an iOS simulator runtime:
+On macOS with Xcode and XcodeGen:
 
 ```sh
 cd ios
-xcodegen generate
-xcodebuild -project KleptonIOS.xcodeproj -scheme KleptonIOS \
-  -destination 'platform=iOS Simulator,name=iPhone 16' \
-  -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+bash build-sim.sh
 ```
 
-The generated project keeps DerivedData under `ios/build/DerivedData` so incremental Swift/Metal compilation is reused. Do not share this cache with visionOS or device builds.
+The first run clones SDL3 and builds an iOS device + simulator xcframework. Later runs reuse that framework, persistent DerivedData, and optional ccache. To force a clean SDL framework rebuild, remove `ios/build/SDL`, `ios/build/SDLDerivedData`, and `ios/build/SDL3.xcframework`.
 
 ## Simulator
 
-The app starts in simulator mode automatically when ARKit world tracking is unavailable. Use the debug panel to move the virtual head, move each hand, toggle finger tracking, and inject controller buttons/sticks. This lets UI and input routing be exercised without an IMU or physical controller.
+The simulator starts with synthetic hand tracking. Drag on the SDL view to move the hands. Press Q/W for the left controller's X/Y buttons and A/S for the right controller's A/B buttons. These controls do not require a camera, IMU, or physical controller.
 
 ## Runtime enablement
 
-The default project builds the frontend with `KL_ENABLE_RUNTIME=0`. After an iOS-compatible Klepton runtime framework exists, set `KL_ENABLE_RUNTIME=1`, add the framework to the project, and set `KL_RUNTIME_RESOURCES_SUBPATH` / asset staging as appropriate. Runtime boot is deliberately not attempted against an unbuilt visionOS binary.
+The default project builds the frontend with `KL_ENABLE_RUNTIME=0`. After an iOS-compatible Klepton runtime framework exists, set `KL_ENABLE_RUNTIME=1`, add the framework to the project, and stage the runtime assets. Runtime boot is deliberately not attempted against an unbuilt visionOS binary.
