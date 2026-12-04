@@ -15,5 +15,8 @@ FOUNDATION_EXPORT void KLiOSRuntimeSetControllerInput(int hand, uint32_t buttons
 FOUNDATION_EXPORT int KLiOSRuntimeBoot(NSString *resourcesPath, NSString *containerPath);
 FOUNDATION_EXPORT int KLiOSRuntimeGuestState(void);
 FOUNDATION_EXPORT const char * _Nullable KLiOSRuntimeStatus(void);
+FOUNDATION_EXPORT int KLiOSRuntimeAttachMetalLayer(void *metalLayer);
+FOUNDATION_EXPORT int KLiOSRuntimePresentMetal(int width, int height);
+FOUNDATION_EXPORT void KLiOSRuntimeStopMetal(void);
 
 NS_ASSUME_NONNULL_END
