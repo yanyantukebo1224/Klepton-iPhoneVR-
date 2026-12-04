@@ -8,6 +8,7 @@ import simd
 final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     @Published private(set) var headPose = KLiOSPose.identity
     @Published private(set) var hands = [KLiOSHandState(), KLiOSHandState()]
+    private var previousPublishedHands = [KLiOSHandState(), KLiOSHandState()]
     @Published private(set) var trackingAvailable = false
     @Published private(set) var status = "Waiting for camera"
     @Published var handRecognitionEnabled = true
@@ -187,7 +188,10 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                                                  depth: measuredDepth, timestamp: now)
                 }
                 let filtered = self.filterVisionHands(result)
-                self.publishQueue.async { self.hands = filtered }
+                self.publishQueue.async {
+                    self.previousPublishedHands = self.hands
+                    self.hands = filtered
+                }
             } catch {
                 self.publishQueue.async {
                     self.status = "Vision hand pose: \(error.localizedDescription)"
@@ -262,6 +266,28 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         let depth = max(0.12, -relative.z)
         return SIMD2<Float>(0.5 + relative.x / (2.0 * depth),
                             0.5 - relative.y / (2.0 * depth))
+    }
+
+    /// Predicts the latest filtered wrist pose forward to the render tick.
+    /// Vision is intentionally capped at 15 Hz; a short, bounded extrapolation
+    /// avoids holding the same pose for four display frames without allowing
+    /// old optical data to drift indefinitely.
+    func predictedWristPose(for side: Int,
+                            now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> KLiOSPose? {
+        guard (0..<2).contains(side) else { return nil }
+        let currentHand = hands[side]
+        guard currentHand.isTracked, let current = currentHand.wristPose else { return nil }
+        let age = max(0, now - currentHand.timestamp)
+        guard age <= 0.18 else { return nil }
+        guard let previous = previousPublishedHands[side].wristPose else { return current }
+        let sampleDelta = currentHand.timestamp - previousPublishedHands[side].timestamp
+        guard sampleDelta > 0.001 else { return current }
+        let prediction = min(0.045, age)
+        let factor = min(1.45, 1.0 + prediction / sampleDelta)
+        return KLiOSPose(
+            position: previous.position + (current.position - previous.position) * factor,
+            orientation: simd_slerp(previous.orientation, current.orientation, factor),
+            confidence: current.confidence)
     }
 
     /// Speed-adaptive low-pass filter (One-Euro style).
