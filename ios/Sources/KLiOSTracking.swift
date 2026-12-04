@@ -23,7 +23,9 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     private var lastVisionTime: TimeInterval = 0
     private let visionGate = NSLock()
     private var visionInFlight = false
-    // Accessed only on visionQueue; light temporal filtering suppresses landmark jitter.\n    private var filteredVisionHands = [KLiOSHandState(), KLiOSHandState()]\n    private var simulationEnabled = false
+    // Accessed only on visionQueue; light temporal filtering suppresses landmark jitter.
+    private var filteredVisionHands = [KLiOSHandState(), KLiOSHandState()]
+    private var simulationEnabled = false
 
     override init() {
         super.init()
@@ -184,7 +186,8 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                                                  cameraToWorld: cameraToWorld,
                                                  depth: measuredDepth, timestamp: now)
                 }
-                let filtered = self.filterVisionHands(result)\n                self.publishQueue.async { self.hands = filtered }
+                let filtered = self.filterVisionHands(result)
+                self.publishQueue.async { self.hands = filtered }
             } catch {
                 self.publishQueue.async {
                     self.status = "Vision hand pose: \(error.localizedDescription)"
@@ -224,7 +227,9 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
             let world4 = cameraToWorld * SIMD4<Float>(local.x, local.y, local.z, 1)
             joints.append(KLiOSHandJoint(id: name.rawValue,
                                          position: SIMD3<Float>(world4.x, world4.y, world4.z),
-                                         confidence: point.confidence,\n                                         imagePosition: SIMD2<Float>(Float(point.location.x),\n                                                                      Float(1.0 - point.location.y))))
+                                         confidence: point.confidence,
+                                         imagePosition: SIMD2<Float>(Float(point.location.x),
+                                                                      Float(1.0 - point.location.y))))
         }
         let wrist = joints.first { $0.id == VNHumanHandPoseObservation.JointName.wrist.rawValue }
         let wristPose = wrist.map {
@@ -251,13 +256,44 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         return simd_quatf(basis)
     }
 
-    func viewerPoint(_ joint: KLiOSHandJoint) -> SIMD2<Float> {\n        if let imagePosition = joint.imagePosition { return imagePosition }\n        let relative = simd_act(headPose.orientation.inverse, joint.position - headPose.position)
+    func viewerPoint(_ joint: KLiOSHandJoint) -> SIMD2<Float> {
+        if let imagePosition = joint.imagePosition { return imagePosition }
+        let relative = simd_act(headPose.orientation.inverse, joint.position - headPose.position)
         let depth = max(0.12, -relative.z)
         return SIMD2<Float>(0.5 + relative.x / (2.0 * depth),
                             0.5 - relative.y / (2.0 * depth))
     }
 
-    private func filterVisionHands(_ incoming: [KLiOSHandState]) -> [KLiOSHandState] {\n        let alpha: Float = 0.72 // favor the new frame to keep latency low\n        return incoming.enumerated().map { side, current in\n            guard current.isTracked, filteredVisionHands[side].isTracked else {\n                filteredVisionHands[side] = current\n                return current\n            }\n            let previous = filteredVisionHands[side]\n            var output = current\n            output.joints = current.joints.map { joint in\n                guard let old = previous.joints.first(where: { $0.id == joint.id }) else { return joint }\n                var value = joint\n                value.position = old.position * (1 - alpha) + joint.position * alpha\n                if let oldImage = old.imagePosition, let newImage = joint.imagePosition {\n                    value.imagePosition = oldImage * (1 - alpha) + newImage * alpha\n                }\n                return value\n            }\n            if let oldPose = previous.wristPose, let newPose = current.wristPose {\n                output.wristPose = KLiOSPose(\n                    position: oldPose.position * (1 - alpha) + newPose.position * alpha,\n                    orientation: simd_slerp(oldPose.orientation, newPose.orientation, alpha),\n                    confidence: newPose.confidence)\n            }\n            filteredVisionHands[side] = output\n            return output\n        }\n    }\n\n    private func unproject(_ normalized: CGPoint, intrinsics: simd_float3x3,
+    private func filterVisionHands(_ incoming: [KLiOSHandState]) -> [KLiOSHandState] {
+        let alpha: Float = 0.72 // favor the new frame to keep latency low
+        return incoming.enumerated().map { side, current in
+            guard current.isTracked, filteredVisionHands[side].isTracked else {
+                filteredVisionHands[side] = current
+                return current
+            }
+            let previous = filteredVisionHands[side]
+            var output = current
+            output.joints = current.joints.map { joint in
+                guard let old = previous.joints.first(where: { $0.id == joint.id }) else { return joint }
+                var value = joint
+                value.position = old.position * (1 - alpha) + joint.position * alpha
+                if let oldImage = old.imagePosition, let newImage = joint.imagePosition {
+                    value.imagePosition = oldImage * (1 - alpha) + newImage * alpha
+                }
+                return value
+            }
+            if let oldPose = previous.wristPose, let newPose = current.wristPose {
+                output.wristPose = KLiOSPose(
+                    position: oldPose.position * (1 - alpha) + newPose.position * alpha,
+                    orientation: simd_slerp(oldPose.orientation, newPose.orientation, alpha),
+                    confidence: newPose.confidence)
+            }
+            filteredVisionHands[side] = output
+            return output
+        }
+    }
+
+    private func unproject(_ normalized: CGPoint, intrinsics: simd_float3x3,
                            imageSize: CGSize, depth: Float) -> SIMD3<Float> {
         let u = Float(normalized.x) * Float(imageSize.width)
         let v = (1 - Float(normalized.y)) * Float(imageSize.height)
