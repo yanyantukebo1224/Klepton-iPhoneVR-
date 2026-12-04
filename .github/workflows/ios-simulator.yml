@@ -9,13 +9,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install XcodeGen and ccache
         run: brew install xcodegen ccache
-      - name: Restore compiler cache
+      - name: Restore iOS and SDL build caches
         uses: actions/cache@v4
         with:
-          path: ios/build/ccache
-          key: ${{ runner.os }}-ccache-ios-${{ hashFiles('ios/project.yml', 'ios/Sources/**') }}
+          path: |
+            ios/build/ccache
+            ios/build/DerivedData
+            ios/build/SDLDerivedData
+            ios/build/SDL3.xcframework
+          key: ${{ runner.os }}-ios-sdl-${{ hashFiles('ios/project.yml', 'ios/build-sdl3.sh', 'ios/Sources/**') }}
           restore-keys: |
-            ${{ runner.os }}-ccache-ios-
+            ${{ runner.os }}-ios-sdl-
       - name: Build iOS simulator target
         run: bash ios/build-sim.sh
         env:
