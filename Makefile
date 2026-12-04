@@ -1119,8 +1119,9 @@ haptics: build/t_haptics
 	@./build/t_haptics
 
 # The backend-neutral hand input seam: Vision's 21 landmarks become stable
-# tracking-space joint samples and 24 legacy-hand segment frames. No OVR ABI
-# structs are guessed here; the OVR adapter consumes this snapshot separately.
+# tracking-space joint samples and 24 legacy-hand segment frames. The OVRP
+# ABI adapter and its fixed-layout assertions live in kl_ovrp.c; this focused
+# test exercises the provider-independent snapshot/geometry stage.
 build/t_hand_tracking: tests/t_hand_tracking.c runtime/xr/kl_hand_tracking.c runtime/xr/kl_hand_tracking.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/t_hand_tracking.c runtime/xr/kl_hand_tracking.c -lm -pthread
