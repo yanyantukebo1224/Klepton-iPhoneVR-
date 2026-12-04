@@ -14,6 +14,7 @@ struct KLiOSHandJoint: Identifiable, Equatable {
     let id: String
     var position: SIMD3<Float>
     var confidence: Float
+    var imagePosition: SIMD2<Float>? = nil
 }
 
 struct KLiOSHandState {
