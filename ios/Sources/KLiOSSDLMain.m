@@ -74,12 +74,13 @@ static bool KLiOSHandleAppEvent(void *userdata, SDL_Event *event) {
     if (!state) return true;
     switch (event->type) {
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
-        case SDL_EVENT_DID_ENTER_BACKGROUND:
         case SDL_EVENT_TERMINATING:
         case SDL_EVENT_LOW_MEMORY:
             [state->tracking stop];
             return false;
+        case SDL_EVENT_DID_ENTER_BACKGROUND:
         case SDL_EVENT_WILL_ENTER_FOREGROUND:
+            return false;
         case SDL_EVENT_DID_ENTER_FOREGROUND:
             [state->tracking resumeTracking];
             return false;
