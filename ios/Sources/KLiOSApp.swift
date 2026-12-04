@@ -92,7 +92,7 @@ struct KLiOSRootView: View {
                         runtimeMessage = "Guest thread started (state: \(KLiOSRuntimeGuestState()))"
                         KLiOSSBSRenderer.current?.enableRuntimeCompositor()
                     } else {
-                        runtimeMessage = String(cString: KLiOSRuntimeStatus() ?? "runtime unavailable")
+                        runtimeMessage = KLiOSRuntimeStatus().map { String(cString: $0) } ?? "runtime unavailable"
                     }
                 }.buttonStyle(.borderedProminent)
             }
@@ -101,6 +101,12 @@ struct KLiOSRootView: View {
         }
         .padding(14).background(Color.black)
         .onAppear {
+            #if targetEnvironment(simulator)
+            simulator = true
+            tracking.setSimulationEnabled(true)
+            controllers.setSimulation(true)
+            updateSimulation()
+            #else
             if !tracking.isSupported {
                 simulator = true
                 tracking.setSimulationEnabled(true)
@@ -109,6 +115,7 @@ struct KLiOSRootView: View {
             } else {
                 tracking.start()
             }
+            #endif
             routeInputs()
         }
         .onReceive(tracking.$hands) { _ in routeInputs() }
