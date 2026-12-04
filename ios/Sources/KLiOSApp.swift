@@ -26,6 +26,7 @@ struct KLiOSRootView: View {
     @State private var packageMessage = "No Beat Saber data imported"
 
     var body: some View {
+        ScrollView {
         VStack(spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
@@ -40,7 +41,8 @@ struct KLiOSRootView: View {
             }
 
             KLiOSMetalPreview()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity)
+                .frame(height: 260)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(alignment: .bottom) {
                     Text("SBS TEST PATTERN — guest eye textures not connected")
@@ -106,7 +108,9 @@ struct KLiOSRootView: View {
             Text(runtimeMessage).font(.caption2.monospaced()).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14).background(Color.black)
+        .padding(14)
+        }
+        .background(Color.black)
         .fileImporter(isPresented: $showPackageImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
             importBeatSaberPackage(result)
         }
