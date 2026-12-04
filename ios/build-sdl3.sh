@@ -21,14 +21,14 @@ if [ ! -d "$PROJECT" ]; then
 fi
 
 xcodebuild -project "$PROJECT" -target SDL3 -configuration Release \
-  -sdk iphoneos -derivedDataPath "$DD/device" SKIP_INSTALL=NO \
-  BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO build
+  -sdk iphoneos SYMROOT="$DD/device" OBJROOT="$DD/device/Intermediates.noindex" \
+  SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO build
 xcodebuild -project "$PROJECT" -target SDL3 -configuration Release \
-  -sdk iphonesimulator -derivedDataPath "$DD/simulator" SKIP_INSTALL=NO \
-  BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO build
+  -sdk iphonesimulator SYMROOT="$DD/simulator" OBJROOT="$DD/simulator/Intermediates.noindex" \
+  SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO build
 
-DEVICE="$DD/device/Build/Products/Release-iphoneos/SDL3.framework"
-SIM="$DD/simulator/Build/Products/Release-iphonesimulator/SDL3.framework"
+DEVICE="$DD/device/Release-iphoneos/SDL3.framework"
+SIM="$DD/simulator/Release-iphonesimulator/SDL3.framework"
 test -d "$DEVICE" && test -d "$SIM" || {
   echo "SDL3.framework output missing; inspect xcodebuild target/product names." >&2
   exit 3
