@@ -88,9 +88,12 @@ struct KLiOSRootView: View {
                     let resources = Bundle.main.resourcePath ?? Bundle.main.bundlePath
                     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
                     let result = KLiOSRuntimeBoot(resources, docs)
-                    runtimeMessage = result == 0
-                        ? "Guest thread started (state: \(KLiOSRuntimeGuestState()))"
-                        : String(cString: KLiOSRuntimeStatus() ?? "runtime unavailable")
+                    if result == 0 {
+                        runtimeMessage = "Guest thread started (state: \(KLiOSRuntimeGuestState()))"
+                        KLiOSSBSRenderer.current?.enableRuntimeCompositor()
+                    } else {
+                        runtimeMessage = String(cString: KLiOSRuntimeStatus() ?? "runtime unavailable")
+                    }
                 }.buttonStyle(.borderedProminent)
             }
             Text(runtimeMessage).font(.caption2.monospaced()).foregroundStyle(.secondary)
