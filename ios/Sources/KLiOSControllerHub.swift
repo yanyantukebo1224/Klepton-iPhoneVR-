@@ -57,7 +57,7 @@ final class KLiOSControllerHub: ObservableObject {
             self.refresh(controller)
         }
         if let motion = controller.motion {
-            motion.valueChangedHandler = { [weak self, weak controller] _, _ in
+            motion.valueChangedHandler = { [weak self, weak controller] _ in
                 guard let self, let controller else { return }
                 self.refresh(controller)
             }
@@ -124,17 +124,25 @@ final class KLiOSControllerHub: ObservableObject {
         // GCMotion is optional. Never synthesize an IMU orientation from button
         // state or a zero-filled quaternion when a controller has no sensor.
         if let motion = controller.motion {
-            let q = motion.attitude.quaternion
-            state.orientation = simd_quatf(ix: Float(q.x), iy: Float(q.y),
-                                            iz: Float(q.z), r: Float(q.w))
-            state.angularVelocity = SIMD3<Float>(Float(motion.rotationRate.x),
-                                                 Float(motion.rotationRate.y),
-                                                 Float(motion.rotationRate.z))
+            if motion.hasAttitude {
+                let q = motion.attitude.quaternion
+                state.orientation = simd_quatf(ix: Float(q.x), iy: Float(q.y),
+                                                iz: Float(q.z), r: Float(q.w))
+                state.hasIMU = true
+                state.poseSource = "controller IMU orientation + optical position"
+            } else {
+                state.orientation = nil
+                state.hasIMU = false
+                state.poseSource = "motion profile has no attitude — optical fallback"
+            }
+            if motion.hasRotationRate {
+                state.angularVelocity = SIMD3<Float>(Float(motion.rotationRate.x),
+                                                     Float(motion.rotationRate.y),
+                                                     Float(motion.rotationRate.z))
+            }
             state.linearAcceleration = SIMD3<Float>(Float(motion.userAcceleration.x),
                                                     Float(motion.userAcceleration.y),
                                                     Float(motion.userAcceleration.z))
-            state.hasIMU = true
-            state.poseSource = "controller IMU orientation; position unavailable"
         } else {
             state.orientation = nil
             state.hasIMU = false
