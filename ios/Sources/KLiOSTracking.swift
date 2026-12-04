@@ -12,8 +12,8 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     @Published private(set) var status = "Waiting for camera"
     @Published var handRecognitionEnabled = true
 
-    /// Vision landmarks are 2D. This depth prior creates an approximate 3D
-    /// location only; it is never represented as measured Scene Depth.
+    /// Vision landmarks are 2D. This depth prior creates approximate 3D positions,
+    /// never measured Scene Depth. No LiDAR/frame-semantics requirement is added.
     var handDepthPrior: Float = 0.55
 
     private let session = ARSession()
@@ -21,6 +21,7 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     private let publishQueue = DispatchQueue.main
     private let request = VNDetectHumanHandPoseRequest()
     private var lastVisionTime: TimeInterval = 0
+    private var simulationEnabled = false
 
     override init() {
         super.init()
@@ -32,6 +33,7 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     var isSupported: Bool { ARWorldTrackingConfiguration.isSupported }
 
     func start() {
+        guard !simulationEnabled else { return }
         guard isSupported else {
             DispatchQueue.main.async {
                 self.trackingAvailable = false
@@ -42,7 +44,6 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         let config = ARWorldTrackingConfiguration()
         config.worldAlignment = .gravity
         config.planeDetection = []
-        // Deliberately no .sceneDepth or frame-semantics requirement.
         session.run(config, options: [.resetTracking, .removeExistingAnchors])
     }
 
@@ -54,7 +55,67 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         }
     }
 
+    func setSimulationEnabled(_ enabled: Bool) {
+        simulationEnabled = enabled
+        if enabled {
+            session.pause()
+            trackingAvailable = false
+            status = "Simulator input active"
+            setSimulatedPose(yawDegrees: 0, pitchDegrees: 0,
+                             handOffset: .zero, depth: handDepthPrior)
+        } else {
+            hands = [KLiOSHandState(), KLiOSHandState()]
+            start()
+        }
+    }
+
+    func setSimulatedPose(yawDegrees: Float, pitchDegrees: Float,
+                          handOffset: SIMD2<Float>, depth: Float) {
+        guard simulationEnabled else { return }
+        let yaw = simd_quatf(angle: yawDegrees * .pi / 180,
+                             axis: SIMD3<Float>(0, 1, 0))
+        let pitch = simd_quatf(angle: pitchDegrees * .pi / 180,
+                               axis: SIMD3<Float>(1, 0, 0))
+        let pose = KLiOSPose(position: SIMD3<Float>(0, 1.6, 0),
+                             orientation: yaw * pitch, confidence: 1)
+        headPose = pose
+        let z = -max(0.2, min(1.2, depth))
+        let origin = SIMD3<Float>(handOffset.x, 1.25 + handOffset.y, z)
+        let names = ["wrist", "thumbCMC", "thumbMP", "thumbIP", "thumbTip",
+                     "indexMCP", "indexPIP", "indexDIP", "indexTip",
+                     "middleMCP", "middlePIP", "middleDIP", "middleTip",
+                     "ringMCP", "ringPIP", "ringDIP", "ringTip",
+                     "littleMCP", "littlePIP", "littleDIP", "littleTip"]
+        let offsets: [SIMD3<Float>] = [
+            [0,0,0], [-0.035,0.025,0],[-0.055,0.055,0],[-0.065,0.085,0],[-0.075,0.11,0],
+            [-0.025,0.07,0],[-0.025,0.11,0],[-0.025,0.14,0],[-0.025,0.17,0],
+            [0,0.075,0],[0,0.12,0],[0,0.155,0],[0,0.19,0],
+            [0.025,0.07,0],[0.03,0.11,0],[0.035,0.14,0],[0.04,0.17,0],
+            [0.05,0.06,0],[0.06,0.095,0],[0.07,0.12,0],[0.08,0.145,0]
+        ]
+        let simulatedHands = (0..<2).map { side -> KLiOSHandState in
+            let mirror: Float = side == 0 ? -1 : 1
+            let joints = zip(names, offsets).map { name, offset in
+                KLiOSHandJoint(id: name,
+                               position: origin + SIMD3<Float>(offset.x * mirror, offset.y, offset.z),
+                               confidence: 1)
+            }
+            let wrist = KLiOSPose(position: origin,
+                                  orientation: simd_quatf(angle: 0, axis: SIMD3<Float>(0,1,0)),
+                                  confidence: 1)
+            return KLiOSHandState(isTracked: true, wristPose: wrist,
+                                  joints: joints, timestamp: ProcessInfo.processInfo.systemUptime,
+                                  depthIsEstimated: true)
+        }
+        hands = simulatedHands
+        let p = KLiOSPose7(px: pose.position.x, py: pose.position.y, pz: pose.position.z,
+                           qx: pose.orientation.imag.x, qy: pose.orientation.imag.y,
+                           qz: pose.orientation.imag.z, qw: pose.orientation.real)
+        KLiOSRuntimeSetHeadPose(p, ProcessInfo.processInfo.systemUptime)
+    }
+
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        guard !simulationEnabled else { return }
         let transform = frame.camera.transform
         let position = SIMD3<Float>(transform.columns.3.x,
                                     transform.columns.3.y,
@@ -85,8 +146,7 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         visionQueue.async {
             do {
                 let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer,
-                                                    orientation: .right,
-                                                    options: [:])
+                                                    orientation: .right, options: [:])
                 try handler.perform([self.request])
                 let observations = self.request.results ?? []
                 var result = [KLiOSHandState(), KLiOSHandState()]
@@ -107,10 +167,8 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     private func makeHand(_ observation: VNHumanHandPoseObservation,
-                          intrinsics: simd_float3x3,
-                          imageSize: CGSize,
-                          cameraToWorld: simd_float4x4,
-                          depth: Float,
+                          intrinsics: simd_float3x3, imageSize: CGSize,
+                          cameraToWorld: simd_float4x4, depth: Float,
                           timestamp: TimeInterval) -> KLiOSHandState {
         guard let points = try? observation.recognizedPoints(.all) else {
             return KLiOSHandState()
@@ -124,12 +182,10 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                                          position: SIMD3<Float>(world4.x, world4.y, world4.z),
                                          confidence: point.confidence))
         }
-        let wrist = joints.first {
-            $0.id == VNHumanHandPoseObservation.JointName.wrist.rawValue
-        }
+        let wrist = joints.first { $0.id == VNHumanHandPoseObservation.JointName.wrist.rawValue }
         let wristPose = wrist.map {
             KLiOSPose(position: $0.position,
-                      orientation: simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0)),
+                      orientation: Self.estimatePalmOrientation(joints) ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0,1,0)),
                       confidence: $0.confidence)
         }
         return KLiOSHandState(isTracked: !joints.isEmpty, wristPose: wristPose,
@@ -137,14 +193,26 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                               depthIsEstimated: true)
     }
 
+    private static func estimatePalmOrientation(_ joints: [KLiOSHandJoint]) -> simd_quatf? {
+        func point(_ name: String) -> SIMD3<Float>? {
+            joints.first(where: { $0.id == name })?.position
+        }
+        guard let wrist = point("wrist"), let index = point("indexMCP"),
+              let middle = point("middleMCP"), let pinky = point("littleMCP") else { return nil }
+        let x = simd_normalize(index - pinky)
+        let y0 = simd_normalize(middle - wrist)
+        let z = simd_normalize(simd_cross(x, y0))
+        let y = simd_normalize(simd_cross(z, x))
+        let basis = simd_float3x3(columns: (x, y, z))
+        return simd_quatf(basis)
+    }
+
     private func unproject(_ normalized: CGPoint, intrinsics: simd_float3x3,
                            imageSize: CGSize, depth: Float) -> SIMD3<Float> {
         let u = Float(normalized.x) * Float(imageSize.width)
         let v = (1 - Float(normalized.y)) * Float(imageSize.height)
-        let fx = intrinsics.columns.0.x
-        let fy = intrinsics.columns.1.y
-        let cx = intrinsics.columns.2.x
-        let cy = intrinsics.columns.2.y
+        let fx = intrinsics.columns.0.x, fy = intrinsics.columns.1.y
+        let cx = intrinsics.columns.2.x, cy = intrinsics.columns.2.y
         let x = (u - cx) * depth / max(fx, 0.0001)
         let y = -(v - cy) * depth / max(fy, 0.0001)
         return SIMD3<Float>(x, y, -depth)
