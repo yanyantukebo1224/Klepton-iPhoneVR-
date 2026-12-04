@@ -58,6 +58,9 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         DispatchQueue.main.async {
             self.trackingAvailable = false
             self.status = "Paused"
+            for side in 0..<2 {
+                self.publishRuntimeHand(KLiOSHandState(), side: side)
+            }
         }
     }
 
@@ -115,6 +118,9 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                                   depthIsEstimated: true)
         }
         hands = simulatedHands
+        for (side, hand) in simulatedHands.enumerated() {
+            publishRuntimeHand(hand, side: side)
+        }
         let p = KLiOSPose7(px: pose.position.x, py: pose.position.y, pz: pose.position.z,
                            qx: pose.orientation.imag.x, qy: pose.orientation.imag.y,
                            qz: pose.orientation.imag.z, qw: pose.orientation.real)
@@ -148,7 +154,12 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         let now = frame.timestamp
         guard handRecognitionEnabled else {
             visionQueue.async { self.filteredVisionHands = [KLiOSHandState(), KLiOSHandState()] }
-            publishQueue.async { self.hands = [KLiOSHandState(), KLiOSHandState()] }
+            publishQueue.async {
+                self.hands = [KLiOSHandState(), KLiOSHandState()]
+                for side in 0..<2 {
+                    self.publishRuntimeHand(KLiOSHandState(), side: side)
+                }
+            }
             return
         }
         // Keep inference below the game render cadence and never queue stale camera frames.
@@ -203,6 +214,37 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     /// Estimates distance from apparent palm width. This is an optical scale prior,
     /// not metric depth; it adapts as the hand moves instead of pinning every hand
     /// to one fixed distance.
+
+    /// Publishes Vision landmarks in the canonical C-layer order. Missing or
+    /// low-confidence landmarks remain zero-confidence; no 2D landmark overlay
+    /// is drawn into the guest view.
+    private func publishRuntimeHand(_ hand: KLiOSHandState, side: Int) {
+        let names = [
+            "wrist",
+            "thumbCMC", "thumbMP", "thumbIP", "thumbTip",
+            "indexMCP", "indexPIP", "indexDIP", "indexTip",
+            "middleMCP", "middlePIP", "middleDIP", "middleTip",
+            "ringMCP", "ringPIP", "ringDIP", "ringTip",
+            "littleMCP", "littlePIP", "littleDIP", "littleTip"
+        ]
+        var packed = [Float](repeating: 0, count: names.count * 4)
+        for (index, name) in names.enumerated() {
+            guard let joint = hand.joints.first(where: { $0.id == name }) else { continue }
+            let base = index * 4
+            packed[base] = joint.position.x
+            packed[base + 1] = joint.position.y
+            packed[base + 2] = joint.position.z
+            packed[base + 3] = joint.confidence
+        }
+        let sampleTime = hand.timestamp > 0
+            ? hand.timestamp : ProcessInfo.processInfo.systemUptime
+        packed.withUnsafeBufferPointer { buffer in
+            _ = KLiOSRuntimePublishHandSnapshot(
+                Int32(side), buffer.baseAddress, UInt32(names.count),
+                sampleTime, hand.isTracked ? 1 : 0)
+        }
+    }
+
     private func estimatePalmDepth(_ observation: VNHumanHandPoseObservation,
                                    intrinsics: simd_float3x3, imageSize: CGSize) -> Float? {
         guard let points = try? observation.recognizedPoints(.all),
