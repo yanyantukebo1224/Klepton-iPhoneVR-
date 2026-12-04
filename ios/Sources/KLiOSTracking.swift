@@ -202,6 +202,9 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                 self.publishQueue.async {
                     self.previousPublishedHands = self.hands
                     self.hands = filtered
+                    for (side, hand) in filtered.enumerated() {
+                        self.publishRuntimeHand(hand, side: side)
+                    }
                 }
             } catch {
                 self.publishQueue.async {
@@ -210,10 +213,6 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
             }
         }
     }
-
-    /// Estimates distance from apparent palm width. This is an optical scale prior,
-    /// not metric depth; it adapts as the hand moves instead of pinning every hand
-    /// to one fixed distance.
 
     /// Publishes Vision landmarks in the canonical C-layer order. Missing or
     /// low-confidence landmarks remain zero-confidence; no 2D landmark overlay
@@ -245,6 +244,9 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         }
     }
 
+    /// Estimates distance from apparent palm width. This is an optical scale prior,
+    /// not metric depth; it adapts as the hand moves instead of pinning every hand
+    /// to one fixed distance.
     private func estimatePalmDepth(_ observation: VNHumanHandPoseObservation,
                                    intrinsics: simd_float3x3, imageSize: CGSize) -> Float? {
         guard let points = try? observation.recognizedPoints(.all),
