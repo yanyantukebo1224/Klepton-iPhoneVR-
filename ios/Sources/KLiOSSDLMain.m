@@ -36,11 +36,6 @@ static void KLiOSShowFrame(void *userdata) {
     }
 
     [state->tracking refreshRuntimeInputs];
-    int width = 0, height = 0;
-    SDL_GetRenderOutputSize(state->renderer, &width, &height);
-    SDL_SetRenderDrawColor(state->renderer, 7, 10, 18, 255);
-    SDL_RenderClear(state->renderer);
-
     // Normal runtime view intentionally draws no tracking landmarks or HUD.
     // The game owns the full display; diagnostic details belong on the loading
     // screen or behind an explicit debug gesture, never over the rendered scene.
@@ -81,7 +76,7 @@ int main(int argc, char *argv[]) {
     KLiOSSDLState *state = SDL_calloc(1, sizeof(*state));
     if (!state) return 2;
     state->tracking = [[KLiOSSDLBridge alloc] init];
-    state->window = SDL_CreateWindow("Klepton iOS — mono viewer", 640, 480,
+    state->window = SDL_CreateWindow("Klepton iOS", 640, 480,
                                      SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!state->window) {
         SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
