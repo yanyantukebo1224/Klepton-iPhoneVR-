@@ -12,7 +12,7 @@ This branch is a first implementation pass, not a claim that the complete runtim
 | SBS viewer | MetalKit SBS test pattern | Verify optics/projection and connect guest textures |
 | Existing Metal compositor | Optional bridge to `kl_view_mtl.m` via CAMetalLayer and CADisplayLink | iOS SDK compile, ANGLE device/texture provider validation |
 | C runtime boot | Optional bridge to `kl_app_configure`, `kl_app_boot`, `kl_app_guest_start` | Build and link an iOS `RUNTIME_SHIP` framework |
-| SDL3 | Not yet ported | Decide whether SDL3 is needed inside the UIKit host; do not run the desktop SDL event loop as an iOS app loop |
+| SDL3 | SDL3 iOS callback entry point, fullscreen monoscopic diagnostic renderer, Vision landmark overlay | Build/link the SDL3 xcframework, validate iOS lifecycle and renderer on device; guest eye texture is not connected |
 
 ## Hand tracking caveat
 
