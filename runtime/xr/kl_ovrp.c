@@ -9874,9 +9874,26 @@ typedef struct {
 
 _Static_assert(sizeof(kl_ovrp_posef) == 28, "OVR Posef ABI");
 _Static_assert(sizeof(kl_ovrp_bone) == 36, "OVR Bone ABI");
+_Static_assert(offsetof(kl_ovrp_bone, pose) == 8, "OVR Bone.Pose offset");
 _Static_assert(sizeof(kl_ovrp_bone_capsule) == 32, "OVR BoneCapsule ABI");
+_Static_assert(offsetof(kl_ovrp_bone_capsule, start_point) == 4, "OVR BoneCapsule.StartPoint offset");
+_Static_assert(offsetof(kl_ovrp_bone_capsule, end_point) == 16, "OVR BoneCapsule.EndPoint offset");
+_Static_assert(offsetof(kl_ovrp_bone_capsule, radius) == 28, "OVR BoneCapsule.Radius offset");
+_Static_assert(offsetof(kl_ovrp_skeleton2_internal, bones) == 12, "OVRP 1.55 Skeleton2.Bones offset");
+_Static_assert(offsetof(kl_ovrp_skeleton2_internal, bone_capsules) == 2532, "OVRP 1.55 Skeleton2.Capsules offset");
 _Static_assert(sizeof(kl_ovrp_skeleton2_internal) == 3140, "OVRP 1.55 Skeleton2Internal ABI");
+_Static_assert(offsetof(kl_ovrp_skeleton_internal, bone_capsules) == 876, "OVRP 1.44 Skeleton.Capsules offset");
 _Static_assert(sizeof(kl_ovrp_skeleton_internal) == 1484, "OVRP 1.44 Skeleton ABI");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, root_pose) == 4, "OVRP HandState.RootPose offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, bone_rotations) == 32, "OVRP HandState.BoneRotations offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, pinches) == 416, "OVRP HandState.Pinches offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, pinch_strength) == 420, "OVRP HandState.PinchStrength offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, pointer_pose) == 440, "OVRP HandState.PointerPose offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, hand_scale) == 468, "OVRP HandState.HandScale offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, hand_confidence) == 472, "OVRP HandState.HandConfidence offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, finger_confidences) == 476, "OVRP HandState.FingerConfidences offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, requested_timestamp) == 496, "OVRP HandState.RequestedTimeStamp offset");
+_Static_assert(offsetof(kl_ovrp_hand_state_internal, sample_timestamp) == 504, "OVRP HandState.SampleTimeStamp offset");
 _Static_assert(sizeof(kl_ovrp_hand_state_internal) == 512, "OVRP 1.44 HandStateInternal ABI");
 
 static const int16_t g_ovrp_hand_parent[24] = {
@@ -10704,9 +10721,8 @@ static const struct { const char *name; void *fn; } g_ovrp_impl[] = {
     {"UnityGetAudioEffectDefinitions", (void *)klovrp_UnityGetAudioEffectDefinitions},
     {"JNI_OnLoad",        (void *)klovrp_JNI_OnLoad},
     {"ovrp_GetSkeleton2", (void *)klovrp_GetSkeleton2},
-    // ...and the rest of the hand-tracking surface, refused as a group. See
-    // klovrp_hand_unsupported for why one handler may serve numbered siblings
-    // here when it may not anywhere else in this file.
+    // Core hand tracking is implemented above. Numbered successors remain
+    // fail-closed until their distinct native layouts are measured.
     {"ovrp_GetSkeleton",  (void *)klovrp_GetSkeleton},
     {"ovrp_GetSkeleton3", (void *)klovrp_hand_unsupported},
     {"ovrp_GetHandState",  (void *)klovrp_GetHandState},
