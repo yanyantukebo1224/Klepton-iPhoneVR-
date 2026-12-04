@@ -1,5 +1,4 @@
 #import "KLiOSRuntimeBridge.h"
-#include <stdint.h>
 
 #ifndef KL_ENABLE_RUNTIME
 #define KL_ENABLE_RUNTIME 0
@@ -19,18 +18,26 @@ void KLiOSRuntimeSetHeadPose(KLiOSPose7 p, double t) {
 #endif
 }
 
-void KLiOSRuntimeSetController(int hand, KLiOSControllerPacket packet) {
+void KLiOSRuntimeSetControllerPose(int hand, KLiOSPose7 p) {
 #if KL_ENABLE_RUNTIME
     if (hand < 0 || hand > 1) return;
-    if (packet.hasPose) {
-        kl_ovrp_set_hand_pose(hand,
-            packet.pose.px, packet.pose.py, packet.pose.pz,
-            packet.pose.qx, packet.pose.qy, packet.pose.qz, packet.pose.qw);
-    }
-    kl_ovrp_set_controller_input(hand, packet.buttons, packet.touches,
-        packet.indexTrigger, packet.handTrigger, packet.stickX, packet.stickY);
+    kl_ovrp_set_hand_pose(hand, p.px, p.py, p.pz,
+                          p.qx, p.qy, p.qz, p.qw);
 #else
-    (void)hand; (void)packet;
+    (void)hand; (void)p;
+#endif
+}
+
+void KLiOSRuntimeSetControllerInput(int hand, uint32_t buttons,
+    uint32_t touches, float indexTrigger, float handTrigger,
+    float stickX, float stickY) {
+#if KL_ENABLE_RUNTIME
+    if (hand < 0 || hand > 1) return;
+    kl_ovrp_set_controller_input(hand, buttons, touches, indexTrigger,
+                                 handTrigger, stickX, stickY);
+#else
+    (void)hand; (void)buttons; (void)touches; (void)indexTrigger;
+    (void)handTrigger; (void)stickX; (void)stickY;
 #endif
 }
 
