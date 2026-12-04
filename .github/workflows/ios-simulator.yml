@@ -1,0 +1,29 @@
+name: iOS simulator build
+on:
+  workflow_dispatch:
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen and ccache
+        run: brew install xcodegen ccache
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ios/build/ccache
+          key: ${{ runner.os }}-ccache-ios-${{ hashFiles('ios/project.yml', 'ios/Sources/**') }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-ios-
+      - name: Build iOS simulator target
+        run: bash ios/build-sim.sh
+        env:
+          DESTINATION: generic/platform=iOS Simulator
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: ios/build/
+          if-no-files-found: ignore
