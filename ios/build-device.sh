@@ -26,6 +26,9 @@ if [ ! -d "$PWD/build/SDL3.xcframework" ]; then
   bash "$PWD/build-sdl3.sh"
 fi
 
+# Build and embed the actual iOS guest runtime (including kl_app bundle boot).
+bash "$PWD/build-runtime.sh"
+
 xcodegen generate --spec project.yml
 xcodebuild -project "$PWD/KleptonIOS.xcodeproj" \
   -scheme "$PRODUCT_NAME" \
