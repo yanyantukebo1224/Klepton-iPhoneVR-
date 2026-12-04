@@ -115,7 +115,11 @@ static void set_bone(kl_hand_tracking_snapshot *s, int bone, int from, int to,
                      basis3 palm) {
     kl_hand_quat q;
     if (make_segment_frame(s, from, to, palm, &q)) {
+        vec3 p = joint_position(s, from);
         s->world_bone_frames[bone] = q;
+        s->world_bone_positions[bone][0] = p.x;
+        s->world_bone_positions[bone][1] = p.y;
+        s->world_bone_positions[bone][2] = p.z;
         s->valid_bone_mask |= (uint32_t)1u << bone;
     }
 }
@@ -128,10 +132,18 @@ static void derive_hand(kl_hand_tracking_snapshot *s) {
         return;
     }
 
+    vec3 wrist = joint_position(s, KL_HAND_JOINT_WRIST);
     s->world_bone_frames[0] = quat_from_basis(palm);
+    s->world_bone_positions[0][0] = wrist.x;
+    s->world_bone_positions[0][1] = wrist.y;
+    s->world_bone_positions[0][2] = wrist.z;
     s->valid_bone_mask |= 1u;
-    /* The forearm stub has no observed forearm landmark; use the palm frame. */
+    /* The forearm stub has no observed forearm landmark; extend 35 mm backward. */
+    vec3 forearm = sub3(wrist, mul3(palm.y, 0.035f));
     s->world_bone_frames[1] = quat_from_basis(palm);
+    s->world_bone_positions[1][0] = forearm.x;
+    s->world_bone_positions[1][1] = forearm.y;
+    s->world_bone_positions[1][2] = forearm.z;
     s->valid_bone_mask |= 1u << 1;
 
     set_bone(s, 2, KL_HAND_JOINT_WRIST, KL_HAND_JOINT_THUMB_CMC, palm);
@@ -156,6 +168,16 @@ static void derive_hand(kl_hand_tracking_snapshot *s) {
     set_bone(s,21, KL_HAND_JOINT_MIDDLE_DIP, KL_HAND_JOINT_MIDDLE_TIP, palm);
     set_bone(s,22, KL_HAND_JOINT_RING_DIP, KL_HAND_JOINT_RING_TIP, palm);
     set_bone(s,23, KL_HAND_JOINT_LITTLE_DIP, KL_HAND_JOINT_LITTLE_TIP, palm);
+    /* Tip bones are position-only in OVR; retain their observed origins. */
+    const int tip_joint[5] = { KL_HAND_JOINT_THUMB_TIP, KL_HAND_JOINT_INDEX_TIP,
+        KL_HAND_JOINT_MIDDLE_TIP, KL_HAND_JOINT_RING_TIP, KL_HAND_JOINT_LITTLE_TIP };
+    for (int i=0; i<5; i++) {
+        vec3 p = joint_position(s, tip_joint[i]);
+        int bone = 19 + i;
+        s->world_bone_positions[bone][0] = p.x;
+        s->world_bone_positions[bone][1] = p.y;
+        s->world_bone_positions[bone][2] = p.z;
+    }
 
     vec3 index = joint_position(s, KL_HAND_JOINT_INDEX_MCP);
     vec3 little = joint_position(s, KL_HAND_JOINT_LITTLE_MCP);
@@ -190,6 +212,29 @@ static void derive_hand(kl_hand_tracking_snapshot *s) {
     s->hand_confidence = confidence_count
         ? confidence_sum/(float)confidence_count : 0.0f;
     s->is_tracked = s->hand_confidence > 0.0f;
+}
+
+
+int kl_hand_tracking_default_snapshot(int hand, kl_hand_tracking_snapshot *out) {
+    if (hand < 0 || hand >= KL_HAND_TRACKING_HAND_COUNT || !out) return 0;
+    static const float p[KL_HAND_VISION_JOINT_COUNT][3] = {
+        {0.000f,0.000f,0.000f}, {-0.035f,0.020f,0.000f},
+        {-0.055f,0.045f,0.000f}, {-0.075f,0.065f,0.000f}, {-0.090f,0.085f,0.000f},
+        {-0.035f,0.060f,0.000f}, {-0.040f,0.100f,0.000f}, {-0.042f,0.135f,0.000f}, {-0.044f,0.165f,0.000f},
+        {0.000f,0.065f,0.000f}, {0.000f,0.110f,0.000f}, {0.000f,0.150f,0.000f}, {0.000f,0.185f,0.000f},
+        {0.030f,0.060f,0.000f}, {0.035f,0.100f,0.000f}, {0.038f,0.135f,0.000f}, {0.040f,0.165f,0.000f},
+        {0.055f,0.050f,0.000f}, {0.065f,0.085f,0.000f}, {0.070f,0.115f,0.000f}, {0.075f,0.145f,0.000f}
+    };
+    memset(out, 0, sizeof(*out));
+    out->hand = hand;
+    out->timestamp = 0.0;
+    out->is_tracked = 1;
+    for (int i=0; i<KL_HAND_VISION_JOINT_COUNT; i++) {
+        memcpy(out->joints[i].position, p[i], sizeof(p[i]));
+        out->joints[i].confidence = 1.0f;
+    }
+    derive_hand(out);
+    return out->is_tracked;
 }
 
 int kl_hand_tracking_publish(int hand, const float *joint_xyzc,
