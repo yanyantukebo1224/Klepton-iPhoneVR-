@@ -2,6 +2,7 @@ import Combine
 import SwiftUI
 import MetalKit
 import UniformTypeIdentifiers
+import ZIPFoundation
 
 @main
 struct KleptonIOSApp: App {
@@ -23,7 +24,7 @@ struct KLiOSRootView: View {
     @State private var handDepth = 0.55
     @State private var runtimeMessage = "Runtime is ready to configure"
     @State private var showPackageImporter = false
-    @State private var packageMessage = "No Beat Saber data imported"
+    @State private var packageMessage = "No Beat Saber APK imported"
 
     var body: some View {
         ScrollView {
@@ -82,7 +83,7 @@ struct KLiOSRootView: View {
             if simulator { simulatorPanel }
 
             HStack {
-                Button("Import Beat Saber data") { showPackageImporter = true }
+                Button("Import Beat Saber APK") { showPackageImporter = true }
                     .buttonStyle(.bordered)
                 Toggle("Simulation controls", isOn: $simulator)
                     .onChange(of: simulator) { enabled in
@@ -111,8 +112,8 @@ struct KLiOSRootView: View {
         .padding(14)
         }
         .background(Color.black)
-        .fileImporter(isPresented: $showPackageImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
-            importBeatSaberPackage(result)
+        .fileImporter(isPresented: $showPackageImporter, allowedContentTypes: [UTType(filenameExtension: "apk") ?? .data], allowsMultipleSelection: false) { result in
+            importBeatSaberAPK(result)
         }
         .onAppear {
             #if targetEnvironment(simulator)
@@ -142,44 +143,69 @@ struct KLiOSRootView: View {
     }
 
 
-    /// Import the non-code game data into the app's writable container.
-    /// Translated guest libraries must be embedded in the app at build time;
-    /// iOS does not permit loading newly generated executable code from Documents.
-    private func importBeatSaberPackage(_ result: Result<[URL], Error>) {
+    /// Import an APK as a user-selected ZIP package. Keep the original APK for
+    /// Android package queries and extract only its assets/ payload into the
+    /// path expected by kl_app_configure. Native guest code is never loaded
+    /// from Documents; translated Mach-O frameworks must be embedded at build time.
+    private func importBeatSaberAPK(_ result: Result<URL, Error>) {
         switch result {
         case .failure(let error):
             packageMessage = "Import failed: \(error.localizedDescription)"
-        case .success(let urls):
-            guard let source = urls.first else { return }
+        case .success(let source):
             let accessed = source.startAccessingSecurityScopedResource()
             defer { if accessed { source.stopAccessingSecurityScopedResource() } }
             let fm = FileManager.default
-            let apk = source.appendingPathComponent("beatsaber.apk")
-            let assets = source.appendingPathComponent("assets", isDirectory: true)
-            guard fm.fileExists(atPath: apk.path), fm.fileExists(atPath: assets.path) else {
-                packageMessage = "Folder must contain beatsaber.apk and assets/"
-                return
-            }
+            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let staging = docs.appendingPathComponent("beatsaber-import", isDirectory: true)
+            let stagingAPK = staging.appendingPathComponent("beatsaber.apk")
+            let stagingAssets = staging.appendingPathComponent("assets", isDirectory: true)
             do {
-                let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                let target = docs.appendingPathComponent("beatsaber", isDirectory: true)
-                try fm.createDirectory(at: target, withIntermediateDirectories: true)
-                let targetAssets = target.appendingPathComponent("assets", isDirectory: true)
-                if fm.fileExists(atPath: targetAssets.path) { try fm.removeItem(at: targetAssets) }
-                try fm.copyItem(at: assets, to: targetAssets)
-                let targetAPK = docs.appendingPathComponent("beatsaber.apk")
-                if fm.fileExists(atPath: targetAPK.path) { try fm.removeItem(at: targetAPK) }
-                try fm.copyItem(at: apk, to: targetAPK)
-                let obbSource = source.appendingPathComponent("obb", isDirectory: true)
-                if fm.fileExists(atPath: obbSource.path) {
-                    let files = docs.appendingPathComponent("android-files", isDirectory: true)
-                    let obbTarget = files.appendingPathComponent("obb", isDirectory: true)
-                    try fm.createDirectory(at: files, withIntermediateDirectories: true)
-                    if fm.fileExists(atPath: obbTarget.path) { try fm.removeItem(at: obbTarget) }
-                    try fm.copyItem(at: obbSource, to: obbTarget)
+                if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
+                try fm.createDirectory(at: stagingAssets, withIntermediateDirectories: true)
+                try fm.copyItem(at: source, to: stagingAPK)
+                guard let archive = Archive(url: stagingAPK, accessMode: .read) else {
+                    throw NSError(domain: "KleptonImport", code: 1,
+                                  userInfo: [NSLocalizedDescriptionKey: "The selected file is not a readable APK/ZIP archive."])
                 }
-                packageMessage = "Imported APK + assets. Guest code frameworks are a separate build-time requirement."
+                var extracted = 0
+                for entry in archive {
+                    let parts = entry.path.split(separator: "/", omittingEmptySubsequences: true)
+                    guard parts.first == "assets", !parts.contains("..") else { continue }
+                    let relative = parts.dropFirst().joined(separator: "/")
+                    if relative.isEmpty { continue }
+                    let destination = stagingAssets.appendingPathComponent(
+                        relative, isDirectory: entry.type == .directory
+                    ).standardizedFileURL
+                    let rootPath = stagingAssets.standardizedFileURL.path + "/"
+                    guard destination.path.hasPrefix(rootPath) else { continue }
+                    if entry.type == .directory {
+                        try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+                    } else if entry.type == .file {
+                        try fm.createDirectory(at: destination.deletingLastPathComponent(),
+                                               withIntermediateDirectories: true)
+                        try archive.extract(entry, to: destination, skipCRC32: false)
+                        extracted += 1
+                    }
+                }
+                guard extracted > 0 else {
+                    throw NSError(domain: "KleptonImport", code: 2,
+                                  userInfo: [NSLocalizedDescriptionKey: "No assets/ files were found in this APK."])
+                }
+                let finalAssets = docs.appendingPathComponent("beatsaber/assets", isDirectory: true)
+                let finalDirectory = finalAssets.deletingLastPathComponent()
+                try fm.createDirectory(at: finalDirectory, withIntermediateDirectories: true)
+                if fm.fileExists(atPath: finalDirectory.path) {
+                    let oldAssets = finalDirectory.appendingPathComponent("assets", isDirectory: true)
+                    if fm.fileExists(atPath: oldAssets.path) { try fm.removeItem(at: oldAssets) }
+                }
+                try fm.copyItem(at: stagingAssets, to: finalAssets)
+                let finalAPK = docs.appendingPathComponent("beatsaber.apk")
+                if fm.fileExists(atPath: finalAPK.path) { try fm.removeItem(at: finalAPK) }
+                try fm.copyItem(at: stagingAPK, to: finalAPK)
+                try? fm.removeItem(at: staging)
+                packageMessage = "APK imported: \(source.lastPathComponent) — extracted \(extracted) assets files. Import OBB separately if this game build requires one."
             } catch {
+                try? fm.removeItem(at: staging)
                 packageMessage = "Import failed: \(error.localizedDescription)"
             }
         }
