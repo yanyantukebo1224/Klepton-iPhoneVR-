@@ -1,0 +1,73 @@
+name: iOS device build (unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ios-frontend-input-stack
+    paths:
+      - "ios/**"
+      - "runtime/**"
+      - ".github/workflows/ios-device.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-iphone:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Restore iOS build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/build/DeviceDerivedData
+            ios/build/SDLDerivedData
+            ios/build/SDL
+            ios/build/SDL3.xcframework
+          key: ${{ runner.os }}-ios-device-${{ hashFiles('ios/project.yml', 'ios/build-device.sh', 'ios/build-sdl3.sh', 'ios/Sources/**') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-device-
+
+      - name: Build iPhone app and package unsigned IPA
+        run: bash ios/build-device.sh
+
+      - name: Inspect IPA
+        run: |
+          test -s ios/build/ipa/KleptonIOS-unsigned.ipa
+          unzip -l ios/build/ipa/KleptonIOS-unsigned.ipa | head -40
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: KleptonIOS-unsigned-${{ github.sha }}
+          path: ios/build/ipa/KleptonIOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Xcode build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: KleptonIOS-build-diagnostics-${{ github.sha }}
+          path: |
+            ios/build/DeviceDerivedData/Logs/**
+            ios/build/SDLDerivedData/Logs/**
+          if-no-files-found: ignore
+          retention-days: 7
