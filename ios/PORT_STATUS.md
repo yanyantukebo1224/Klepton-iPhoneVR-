@@ -35,3 +35,12 @@ The host uses SDL3's standard iOS main entry point and `SDL_SetiOSAnimationCallb
 
 No Xcode build, host `make hand_tracking`/`make check`, or physical-device test has been run yet. The ABI layout sizes were independently checked with a native C compile, and compile-time assertions are now in the runtime source; the full project still needs compilation on the supported macOS/Xcode host. The SDL3 xcframework bootstrap and simulator build script are committed.
 
+
+
+## Build pipeline added
+
+- `.github/workflows/ios-device.yml` builds the Release iPhoneOS target on a GitHub-hosted macOS runner and uploads an unsigned IPA artifact.
+- `ios/build-device.sh` builds SDL3 device/simulator slices, generates the Xcode project, compiles the iPhoneOS app, and packages the app bundle.
+- This is a build/packaging pipeline only. The IPA is unsigned and cannot be installed directly. Signing, provisioning, and physical-device installation remain outstanding.
+- The iOS target still defines `KL_ENABLE_RUNTIME=0`; guest runtime boot, ANGLE linkage, guest rendering, and actual game launch are not yet enabled or verified.
+- The workflow has been committed but has not yet been executed. Its first run is the next verification gate.
