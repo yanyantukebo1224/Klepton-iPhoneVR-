@@ -329,6 +329,20 @@ int kl_hand_tracking_selftest(FILE *log) {
         if (log) fprintf(log, "hand tracking selftest: cleared sample accepted\n");
         return 0;
     }
-    if (log) fprintf(log, "hand tracking selftest: PASS (21 landmarks -> 24 segment frames)\n");
+
+    float pinch_points[KL_HAND_VISION_JOINT_COUNT*4];
+    memcpy(pinch_points, points, sizeof(pinch_points));
+    /* Bring the index tip onto the thumb tip: this must set the index pinch bit. */
+    for (int axis=0; axis<3; axis++)
+        pinch_points[KL_HAND_JOINT_INDEX_TIP*4 + axis] =
+            pinch_points[KL_HAND_JOINT_THUMB_TIP*4 + axis];
+    if (!kl_hand_tracking_publish(1, pinch_points, KL_HAND_VISION_JOINT_COUNT, 20.0, 1) ||
+        !kl_hand_tracking_read(1, 20.01, 0.1, &s) ||
+        !(s.pinch_mask & (1u << 1)) || s.pinch_strength[1] < 0.80f) {
+        if (log) fprintf(log, "hand tracking selftest: index pinch derivation failed\n");
+        return 0;
+    }
+    kl_hand_tracking_clear(1);
+    if (log) fprintf(log, "hand tracking selftest: PASS (21 landmarks -> 24 frames + pinch)\n");
     return 1;
 }
