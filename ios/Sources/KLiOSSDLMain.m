@@ -41,29 +41,11 @@ static void KLiOSShowFrame(void *userdata) {
     SDL_SetRenderDrawColor(state->renderer, 7, 10, 18, 255);
     SDL_RenderClear(state->renderer);
 
-    // Monoscopic diagnostic viewer: one render target, not SBS and not yet
-    // the guest's eye texture. Vision landmarks are drawn in camera space.
-    SDL_SetRenderDrawColor(state->renderer, 70, 110, 150, 255);
-    SDL_RenderLine(state->renderer, width * 0.5f, height * 0.08f,
-                   width * 0.5f, height * 0.92f);
-    SDL_RenderLine(state->renderer, width * 0.08f, height * 0.5f,
-                   width * 0.92f, height * 0.5f);
-
-    for (int side = 0; side < 2; ++side) {
-        if (![state->tracking isHandTracked:side]) continue;
-        const int count = (int)[state->tracking jointCount:side];
-        SDL_SetRenderDrawColor(state->renderer,
-                               side == 0 ? 70 : 255,
-                               side == 0 ? 220 : 170,
-                               side == 0 ? 255 : 80, 255);
-        for (int i = 0; i < count; ++i) {
-            float nx = [state->tracking jointX:side index:i];
-            float ny = [state->tracking jointY:side index:i];
-            if (nx < 0.0f || nx > 1.0f || ny < 0.0f || ny > 1.0f) continue;
-            SDL_FRect marker = { nx * width - 4.0f, ny * height - 4.0f, 8.0f, 8.0f };
-            SDL_RenderFillRect(state->renderer, &marker);
-        }
-    }
+    // Normal runtime view intentionally draws no tracking landmarks or HUD.
+    // The game owns the full display; diagnostic details belong on the loading
+    // screen or behind an explicit debug gesture, never over the rendered scene.
+    SDL_SetRenderDrawColor(state->renderer, 0, 0, 0, 255);
+    SDL_RenderClear(state->renderer);
 
     SDL_SetWindowTitle(state->window, [state->tracking statusText].UTF8String);
     SDL_RenderPresent(state->renderer);
