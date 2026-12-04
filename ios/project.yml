@@ -20,7 +20,13 @@ settings:
     HEADER_SEARCH_PATHS:
       - "$(inherited)"
       - "$(SRCROOT)/../runtime"
+      - "$(SRCROOT)/../runtime/jni"
+      - "$(SRCROOT)/../runtime/libc"
+      - "$(SRCROOT)/../runtime/gfx"
       - "$(SRCROOT)/../runtime/xr"
+      - "$(SRCROOT)/../runtime/media"
+      - "$(SRCROOT)/../runtime/guest"
+      - "$(SRCROOT)/../runtime/diag"
       - "$(SRCROOT)/../visionos/Sources"
 targets:
   KleptonIOS:
@@ -32,7 +38,6 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Klepton iOS
-        UILaunchScreen: {}
         NSCameraUsageDescription: "Camera access is used for AR head tracking and hand pose recognition."
         NSMotionUsageDescription: "Motion data is used when a connected controller provides it."
         UISupportedInterfaceOrientations:
