@@ -85,7 +85,7 @@ struct KLiOSRootView: View {
                     }
                 Spacer()
                 Button("Boot C runtime") {
-                    let resources = Bundle.main.resourcePath ?? Bundle.main.bundlePath
+                    let resources = Bundle.main.bundlePath
                     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
                     let result = KLiOSRuntimeBoot(resources, docs)
                     if result == 0 {
