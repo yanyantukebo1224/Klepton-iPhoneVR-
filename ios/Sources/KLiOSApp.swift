@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import MetalKit
 
@@ -5,8 +6,7 @@ import MetalKit
 struct KleptonIOSApp: App {
     var body: some Scene {
         WindowGroup {
-            KLiOSRootView()
-                .preferredColorScheme(.dark)
+            KLiOSRootView().preferredColorScheme(.dark)
         }
     }
 }
@@ -30,9 +30,9 @@ struct KLiOSRootView: View {
                     Text(tracking.status).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Label(simulator ? "SIMULATOR" : "SENSORS", systemImage: simulator ? "slider.horizontal.3" : "sensor")
-                    .font(.caption.bold())
-                    .padding(8)
+                Label(simulator ? "SIMULATOR" : "SENSORS",
+                      systemImage: simulator ? "slider.horizontal.3" : "sensor")
+                    .font(.caption.bold()).padding(8)
                     .background(.white.opacity(0.08), in: Capsule())
             }
 
@@ -40,11 +40,9 @@ struct KLiOSRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(alignment: .bottom) {
-                    Text("SBS TEST PATTERN — guest eye textures not connected yet")
-                        .font(.caption2.monospaced())
-                        .padding(7)
-                        .background(.black.opacity(0.65), in: Capsule())
-                        .padding(10)
+                    Text("SBS TEST PATTERN — guest eye textures not connected")
+                        .font(.caption2.monospaced()).padding(7)
+                        .background(.black.opacity(0.65), in: Capsule()).padding(10)
                 }
 
             HStack(alignment: .top, spacing: 12) {
@@ -54,10 +52,9 @@ struct KLiOSRootView: View {
                     Text("Left hand: \(handSummary(0))")
                     Text("Right hand: \(handSummary(1))")
                     Toggle("Finger recognition", isOn: $tracking.handRecognitionEnabled)
-                    Text("Vision depth: estimated (no Scene Depth dependency)")
+                    Text("Vision depth is estimated; no Scene Depth dependency")
                         .font(.caption2).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Controllers").font(.headline)
@@ -66,28 +63,25 @@ struct KLiOSRootView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(hand == 0 ? "LEFT" : "RIGHT").font(.caption.bold())
                             Text(state.isConnected ? state.vendorName : "Not connected")
-                            Text(state.hasIMU ? "IMU: yes" : "IMU: no — input only")
+                            Text(state.hasIMU ? "IMU: yes" : "IMU: no — buttons/stick remain active")
                                 .font(.caption2).foregroundStyle(.secondary)
+                            Text(state.poseSource).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                     Toggle("Controller simulator", isOn: Binding(
                         get: { controllers.simulationEnabled },
-                        set: { controllers.setSimulation($0) }
-                    ))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .font(.caption)
+                        set: { controllers.setSimulation($0) }))
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.font(.caption)
 
-            if simulator {
-                simulatorPanel
-            }
+            if simulator { simulatorPanel }
 
             HStack {
                 Toggle("Simulation controls", isOn: $simulator)
-                    .onChange(of: simulator) { _, enabled in
+                    .onChange(of: simulator) { enabled in
                         tracking.setSimulationEnabled(enabled)
                         controllers.setSimulation(enabled)
+                        updateSimulation()
                     }
                 Spacer()
                 Button("Boot C runtime") {
@@ -97,30 +91,30 @@ struct KLiOSRootView: View {
                     runtimeMessage = result == 0
                         ? "Guest thread started (state: \(KLiOSRuntimeGuestState()))"
                         : String(cString: KLiOSRuntimeStatus() ?? "runtime unavailable")
-                }
-                .buttonStyle(.borderedProminent)
+                }.buttonStyle(.borderedProminent)
             }
-            Text(runtimeMessage)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
+            Text(runtimeMessage).font(.caption2.monospaced()).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
-        .background(Color.black)
+        .padding(14).background(Color.black)
         .onAppear {
             if !tracking.isSupported {
                 simulator = true
                 tracking.setSimulationEnabled(true)
                 controllers.setSimulation(true)
+                updateSimulation()
             } else {
                 tracking.start()
             }
+            routeInputs()
         }
-        .onChange(of: yaw) { _, _ in updateSimulation() }
-        .onChange(of: pitch) { _, _ in updateSimulation() }
-        .onChange(of: handX) { _, _ in updateSimulation() }
-        .onChange(of: handY) { _, _ in updateSimulation() }
-        .onChange(of: handDepth) { _, _ in updateSimulation() }
+        .onReceive(tracking.$hands) { _ in routeInputs() }
+        .onReceive(controllers.$states) { _ in routeInputs() }
+        .onChange(of: yaw) { _ in updateSimulation() }
+        .onChange(of: pitch) { _ in updateSimulation() }
+        .onChange(of: handX) { _ in updateSimulation() }
+        .onChange(of: handY) { _ in updateSimulation() }
+        .onChange(of: handDepth) { _ in updateSimulation() }
     }
 
     private var simulatorPanel: some View {
@@ -136,17 +130,15 @@ struct KLiOSRootView: View {
             slider("Hand Y", value: $handY, range: -0.25...0.25, suffix: "m")
             slider("Hand depth prior", value: $handDepth, range: 0.2...1.2, suffix: "m")
             HStack {
-                Button("Left A") { controllers.setSimulationButton(hand: 0, bit: 0x100, pressed: true) }
+                Button("Left X") { controllers.setSimulationButton(hand: 0, bit: 0x100, pressed: true) }
                 Button("Right A") { controllers.setSimulationButton(hand: 1, bit: 0x1, pressed: true) }
                 Button("Release all") {
                     controllers.setSimulationButton(hand: 0, bit: 0xffff_ffff, pressed: false)
                     controllers.setSimulationButton(hand: 1, bit: 0xffff_ffff, pressed: false)
                 }
-            }
-            .buttonStyle(.bordered)
+            }.buttonStyle(.bordered)
         }
-        .font(.caption)
-        .padding(10)
+        .font(.caption).padding(10)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
     }
 
@@ -162,31 +154,49 @@ struct KLiOSRootView: View {
 
     private func updateSimulation() {
         guard simulator else { return }
-        tracking.setSimulatedPose(yawDegrees: Float(yaw),
-                                  pitchDegrees: Float(pitch),
+        tracking.setSimulatedPose(yawDegrees: Float(yaw), pitchDegrees: Float(pitch),
                                   handOffset: SIMD2<Float>(Float(handX), Float(handY)),
                                   depth: Float(handDepth))
     }
 
+    /// Hand tracking supplies position/skeleton; controller IMU, when present,
+    /// overrides only orientation. Without an IMU, optical palm orientation is
+    /// used. Controller buttons remain an independent stream in either case.
+    private func routeInputs() {
+        for hand in 0..<2 {
+            let optical = tracking.hands[hand].wristPose
+            let controller = controllers.states[hand]
+            if let optical {
+                let orientation = controller.hasIMU
+                    ? (controller.orientation ?? optical.orientation)
+                    : optical.orientation
+                let p = optical.position
+                let pose = KLiOSPose7(px: p.x, py: p.y, pz: p.z,
+                                      qx: orientation.imag.x, qy: orientation.imag.y,
+                                      qz: orientation.imag.z, qw: orientation.real)
+                KLiOSRuntimeSetControllerPose(Int32(hand), pose)
+            }
+            KLiOSRuntimeSetControllerInput(Int32(hand), controller.buttons,
+                                           controller.touches, controller.indexTrigger,
+                                           controller.handTrigger, controller.stick.x,
+                                           controller.stick.y)
+        }
+    }
+
     private func handSummary(_ index: Int) -> String {
         let hand = tracking.hands[index]
-        return hand.isTracked ? "\(hand.joints.count) joints (depth estimated)" : "not detected"
+        return hand.isTracked ? "\(hand.joints.count) joints" : "not detected"
     }
 }
 
 private struct KLiOSMetalPreview: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
-
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         view.backgroundColor = .black
         context.coordinator.renderer = KLiOSSBSRenderer(view: view)
         return view
     }
-
     func updateUIView(_ uiView: MTKView, context: Context) {}
-
-    final class Coordinator {
-        var renderer: KLiOSSBSRenderer?
-    }
+    final class Coordinator { var renderer: KLiOSSBSRenderer? }
 }
