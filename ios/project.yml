@@ -35,9 +35,8 @@ targets:
     sources:
       - path: Sources
     dependencies:
-      - framework:
-          path: build/SDL3.xcframework
-          embed: true
+      - framework: build/SDL3.xcframework
+        embed: true
     info:
       path: Info.plist
       properties:
