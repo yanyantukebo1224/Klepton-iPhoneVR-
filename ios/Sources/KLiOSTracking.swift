@@ -264,28 +264,54 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                             0.5 - relative.y / (2.0 * depth))
     }
 
+    /// Speed-adaptive low-pass filter (One-Euro style).
+    /// Vision runs at 15 Hz, while SDL renders at display cadence. Filtering is
+    /// timestamp-based rather than frame-count-based, so it behaves consistently
+    /// when inference completion jitters. Fast motion raises the cutoff to limit lag.
     private func filterVisionHands(_ incoming: [KLiOSHandState]) -> [KLiOSHandState] {
-        let alpha: Float = 0.72 // favor the new frame to keep latency low
+        let minCutoff: Float = 2.4
+        let beta: Float = 0.035
+        let derivativeCutoff: Float = 1.0
+
+        func alpha(cutoff: Float, dt: Float) -> Float {
+            let tau = 1.0 / (2.0 * Float.pi * max(0.01, cutoff))
+            return 1.0 / (1.0 + tau / max(1.0 / 120.0, dt))
+        }
+
         return incoming.enumerated().map { side, current in
             guard current.isTracked, filteredVisionHands[side].isTracked else {
                 filteredVisionHands[side] = current
                 return current
             }
+
             let previous = filteredVisionHands[side]
+            let dt = Float(max(1.0 / 120.0,
+                               min(0.25, current.timestamp - previous.timestamp)))
             var output = current
             output.joints = current.joints.map { joint in
-                guard let old = previous.joints.first(where: { $0.id == joint.id }) else { return joint }
+                guard let old = previous.joints.first(where: { $0.id == joint.id }) else {
+                    return joint
+                }
                 var value = joint
-                value.position = old.position * (1 - alpha) + joint.position * alpha
+                let velocity = simd_length(joint.position - old.position) / dt
+                let cutoff = minCutoff + beta * velocity
+                let positionAlpha = alpha(cutoff: cutoff, dt: dt)
+                value.position = old.position + (joint.position - old.position) * positionAlpha
                 if let oldImage = old.imagePosition, let newImage = joint.imagePosition {
-                    value.imagePosition = oldImage * (1 - alpha) + newImage * alpha
+                    value.imagePosition = oldImage + (newImage - oldImage) * positionAlpha
                 }
                 return value
             }
+
             if let oldPose = previous.wristPose, let newPose = current.wristPose {
+                let linearSpeed = simd_length(newPose.position - oldPose.position) / dt
+                let angularDot = abs(simd_dot(oldPose.orientation, newPose.orientation))
+                let angularSpeed = 2.0 * acosf(max(-1, min(1, angularDot))) / dt
+                let adaptiveCutoff = minCutoff + beta * max(linearSpeed, angularSpeed * 0.12)
+                let poseAlpha = alpha(cutoff: adaptiveCutoff, dt: dt)
                 output.wristPose = KLiOSPose(
-                    position: oldPose.position * (1 - alpha) + newPose.position * alpha,
-                    orientation: simd_slerp(oldPose.orientation, newPose.orientation, alpha),
+                    position: oldPose.position + (newPose.position - oldPose.position) * poseAlpha,
+                    orientation: simd_slerp(oldPose.orientation, newPose.orientation, poseAlpha),
                     confidence: newPose.confidence)
             }
             filteredVisionHands[side] = output
