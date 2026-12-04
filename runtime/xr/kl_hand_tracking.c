@@ -13,7 +13,6 @@ static pthread_mutex_t g_hand_lock = PTHREAD_MUTEX_INITIALIZER;
 static kl_hand_tracking_snapshot g_hands[KL_HAND_TRACKING_HAND_COUNT];
 
 static vec3 v3(float x, float y, float z) { return (vec3){x, y, z}; }
-static vec3 add3(vec3 a, vec3 b) { return v3(a.x+b.x, a.y+b.y, a.z+b.z); }
 static vec3 sub3(vec3 a, vec3 b) { return v3(a.x-b.x, a.y-b.y, a.z-b.z); }
 static vec3 mul3(vec3 a, float s) { return v3(a.x*s, a.y*s, a.z*s); }
 static float dot3(vec3 a, vec3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
