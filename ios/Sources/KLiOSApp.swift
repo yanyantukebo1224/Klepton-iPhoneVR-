@@ -2,7 +2,6 @@ import Combine
 import SwiftUI
 import MetalKit
 
-@main
 struct KleptonIOSApp: App {
     var body: some Scene {
         WindowGroup {
