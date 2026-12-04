@@ -94,11 +94,11 @@ final class KLiOSSBSRenderer: NSObject, MTKViewDelegate {
     @objc private func runtimeTick() {
         guard let view = hostView, let layer = view.layer as? CAMetalLayer else { return }
         if !runtimeCompositorStarted {
-            runtimeCompositorStarted = KLiOSRuntimeAttachMetalLayer(layer) != 0
+            runtimeCompositorStarted = KLiOSRuntimeAttachMetalLayer(Unmanaged.passUnretained(layer).toOpaque()) != 0
             return
         }
         let size = layer.drawableSize
-        _ = KLiOSRuntimePresentMetal(Int(size.width), Int(size.height))
+        _ = KLiOSRuntimePresentMetal(Int32(size.width), Int32(size.height))
     }
 
     func draw(in view: MTKView) {
