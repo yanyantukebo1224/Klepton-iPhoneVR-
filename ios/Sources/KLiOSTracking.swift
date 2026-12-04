@@ -271,7 +271,6 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     private func filterVisionHands(_ incoming: [KLiOSHandState]) -> [KLiOSHandState] {
         let minCutoff: Float = 2.4
         let beta: Float = 0.035
-        let derivativeCutoff: Float = 1.0
 
         func alpha(cutoff: Float, dt: Float) -> Float {
             let tau = 1.0 / (2.0 * Float.pi * max(0.01, cutoff))
