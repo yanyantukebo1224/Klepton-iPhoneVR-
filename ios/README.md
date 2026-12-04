@@ -15,8 +15,8 @@ This target is an iPhone/iOS host for the existing Klepton C runtime. It is inte
 
 ## Important boundaries
 
-1. Vision hand pose returns 2D image-space joints. The 3D positions are estimated using camera intrinsics and apparent palm scale. Absolute depth and hand orientation still need physical-device calibration.
-2. The current runtime's public OVRPlugin seam accepts head pose, Touch-controller pose, and controller inputs, but does not expose a hand-skeleton/finger-joint injection API in `runtime/xr/kl_ovrp.h`. Finger joints are retained in the iOS input model; a guest-facing skeletal-hand ABI still needs to be added and mapped to the specific OVRPlugin hand APIs required by the target game.
+1. Vision hand pose returns 2D image-space joints. The 3D positions are estimated using camera intrinsics and apparent palm scale. Absolute depth, pointer-ray orientation, and left/right coordinate conventions still need physical-device calibration.
+2. The OVRPlugin adapter now exposes `GetSkeleton`, `GetSkeleton2`, `GetHandState`, and `GetHandTrackingEnabled`. It mirrors the OVRP 1.44/1.55 sequential layouts with compile-time size assertions, supplies a 24-bone/19-capsule hand skeleton, and maps Vision snapshots to local bone rotations, pinch state, pointer pose, scale, and confidence. `GetSkeleton3` and `GetHandState2` remain unsupported until their distinct ABIs are verified. The exact target game's bundled `libOVRPlugin.so` should still be checked with `make ovrpabi`.
 3. The SDL3 host is a real iOS SDL entry point/window/event loop, but the current visible frame is only a neutral clear. Guest 3D rendering and guest eye-texture presentation still require the iOS runtime + compositor integration.
 4. The runtime bridge is guarded by `KL_ENABLE_RUNTIME=0`; an iOS-built Klepton runtime and ANGLE integration are still required before guest boot is operational.
 5. SDL's `SDL_MAIN_USE_CALLBACKS` path is intentionally not used here. An open SDL issue documents an iOS black-screen report in that mode outside the Xcode debugger; the SDL iOS guide documents `SDL_SetiOSAnimationCallback` for yielding to the iOS run loop.
