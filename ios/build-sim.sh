@@ -11,7 +11,7 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   exit 2
 fi
 
-xcodegen generate --spec project.yml
+if [ ! -d "$PWD/build/SDL3.xcframework" ]; then\n  bash "$PWD/build-sdl3.sh"\nfi\n\nxcodegen generate --spec project.yml
 
 # Xcode's DerivedData is persistent across runs. ccache is optional and is
 # enabled through compiler wrapper executables generated locally (not checked in).
