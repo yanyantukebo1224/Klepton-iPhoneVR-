@@ -5,7 +5,6 @@
 #include <string.h>
 
 #define KL_HAND_CONFIDENCE_MIN 0.15f
-#define KL_HAND_PI 3.14159265358979323846f
 
 typedef struct vec3 { float x, y, z; } vec3;
 typedef struct basis3 { vec3 x, y, z; } basis3;
@@ -172,9 +171,7 @@ static void derive_hand(kl_hand_tracking_snapshot *s) {
     vec3 thumb_tip = joint_position(s, KL_HAND_JOINT_THUMB_TIP);
     for (int i=0; i<5; i++) {
         float strength = 0.0f;
-        if (i == 0 && joint_valid(s, tip_ids[i])) {
-            strength = 1.0f;
-        } else if (joint_valid(s, KL_HAND_JOINT_THUMB_TIP) &&
+        if (i > 0 && joint_valid(s, KL_HAND_JOINT_THUMB_TIP) &&
                    joint_valid(s, tip_ids[i]) && palm_width > 1.0e-4f) {
             float d = length3(sub3(thumb_tip, joint_position(s, tip_ids[i])));
             strength = clamp01(1.0f - d/(0.35f*palm_width));
