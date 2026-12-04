@@ -41,7 +41,9 @@ jobs:
             ios/build/SDLDerivedData
             ios/build/SDL
             ios/build/SDL3.xcframework
-          key: ${{ runner.os }}-ios-device-${{ hashFiles('ios/project.yml', 'ios/build-device.sh', 'ios/build-sdl3.sh', 'ios/Sources/**') }}
+            build/ios
+            ios/build/KleptonRuntime.framework
+          key: ${{ runner.os }}-ios-device-${{ hashFiles('Makefile', 'ios/project.yml', 'ios/build-device.sh', 'ios/build-runtime.sh', 'ios/build-sdl3.sh', 'ios/Sources/**', 'runtime/**', 'visionos/Sources/kl_app.*') }}
           restore-keys: |
             ${{ runner.os }}-ios-device-
 
