@@ -973,13 +973,13 @@ IOS_RUNTIME := $(RUNTIME_SHIP) visionos/Sources/kl_app.c
 .PHONY: ios-device
 ios-device: build/ios/libklepton.dylib
 	@printf '  ios        '; xcrun vtool -show-build $< | grep -E 'platform' | tr -d '\n'
-	@printf '  %s\n' "$(ls -l $< | awk '{print $5" bytes"}')"
+	@printf '  %s\n' "$$(ls -l $< | awk '{print $$5" bytes"}')"
 
 build/ios/libklepton.a: $(IOS_RUNTIME) $(RUNTIME_ALL_HDRS) visionos/Sources/kl_app.h
 	@mkdir -p build/ios/obj
 	@rm -f $@ build/ios/obj/*.o
 	@set -e; for s in $(IOS_RUNTIME); do \
-	  o=build/ios/obj/$(basename $s | sed 's/\\.[cSm]$/.o/'); \
+	  o=build/ios/obj/$$(basename $$s | sed 's/\.[cSm]$$/.o/'); \
 	  $(CC) $(IOS_CFLAGS) -c $s -o $o; \
 	done
 	@ar rcs $@ build/ios/obj/*.o
