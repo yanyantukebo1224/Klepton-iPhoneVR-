@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Objective-C visible adapter used by SDL3's iOS application callbacks.
+/// Objective-C visible adapter used by SDL3's iOS animation callback.
 @objcMembers
 final class KLiOSSDLBridge: NSObject {
     private let tracking = KLiOSTracking()
@@ -12,6 +12,7 @@ final class KLiOSSDLBridge: NSObject {
     }
 
     func stop() { tracking.stop() }
+    func resumeTracking() { tracking.start() }
     func statusText() -> String { tracking.status }
     func isHandTracked(_ side: Int32) -> Bool {
         guard (0...1).contains(side) else { return false }
