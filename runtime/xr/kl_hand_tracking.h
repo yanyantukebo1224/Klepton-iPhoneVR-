@@ -69,6 +69,7 @@ typedef struct kl_hand_tracking_snapshot {
      * The OVR adapter is responsible for bind-pose and parent-space conversion.
      */
     kl_hand_quat world_bone_frames[KL_HAND_OVR_LEGACY_BONE_COUNT];
+    float world_bone_positions[KL_HAND_OVR_LEGACY_BONE_COUNT][3];
     uint32_t valid_bone_mask;
 
     /* Finger order: thumb, index, middle, ring, little. */
@@ -88,6 +89,7 @@ int kl_hand_tracking_publish(int hand, const float *joint_xyzc,
 int kl_hand_tracking_read(int hand, double now, double max_age,
                           kl_hand_tracking_snapshot *out);
 void kl_hand_tracking_clear(int hand);
+int kl_hand_tracking_default_snapshot(int hand, kl_hand_tracking_snapshot *out);
 
 /* Deterministic host-side regression test. */
 int kl_hand_tracking_selftest(FILE *log);
