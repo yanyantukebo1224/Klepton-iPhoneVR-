@@ -21,11 +21,14 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
     private let publishQueue = DispatchQueue.main
     private let request = VNDetectHumanHandPoseRequest()
     private var lastVisionTime: TimeInterval = 0
+    private let visionGate = NSLock()
+    private var visionInFlight = false
     private var simulationEnabled = false
 
     override init() {
         super.init()
         request.maximumHandCount = 2
+        request.preferBackgroundProcessing = true
         session.delegate = self
         session.delegateQueue = DispatchQueue(label: "dev.klepton.arkit-session", qos: .userInteractive)
     }
@@ -144,8 +147,13 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
             publishQueue.async { self.hands = [KLiOSHandState(), KLiOSHandState()] }
             return
         }
-        guard now - lastVisionTime >= 1.0 / 24.0 else { return }
+        // Keep inference below the game render cadence and never queue stale camera frames.
+        guard now - lastVisionTime >= 1.0 / 20.0 else { return }
         lastVisionTime = now
+        visionGate.lock()
+        guard !visionInFlight else { visionGate.unlock(); return }
+        visionInFlight = true
+        visionGate.unlock()
         let pixelBuffer = frame.capturedImage
         let intrinsics = frame.camera.intrinsics
         let imageSize = CGSize(width: CVPixelBufferGetWidth(pixelBuffer),
@@ -154,6 +162,11 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         let depth = max(0.20, min(1.20, handDepthPrior))
 
         visionQueue.async {
+            defer {
+                self.visionGate.lock()
+                self.visionInFlight = false
+                self.visionGate.unlock()
+            }
             do {
                 let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer,
                                                     orientation: .up, options: [:])
@@ -162,10 +175,13 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
                 var result = [KLiOSHandState(), KLiOSHandState()]
                 for observation in observations {
                     let side = observation.chirality == .left ? 0 : 1
+                    let measuredDepth = self.estimatePalmDepth(observation,
+                                                               intrinsics: intrinsics,
+                                                               imageSize: imageSize) ?? depth
                     result[side] = self.makeHand(observation, intrinsics: intrinsics,
                                                  imageSize: imageSize,
                                                  cameraToWorld: cameraToWorld,
-                                                 depth: depth, timestamp: now)
+                                                 depth: measuredDepth, timestamp: now)
                 }
                 self.publishQueue.async { self.hands = result }
             } catch {
@@ -176,7 +192,7 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         }
     }
 
-    private func makeHand(_ observation: VNHumanHandPoseObservation,
+    /// Estimates distance from apparent palm width. This is an optical scale prior,\n    /// not metric depth; it adapts as the hand moves instead of pinning every hand\n    /// to one fixed distance.\n    private func estimatePalmDepth(_ observation: VNHumanHandPoseObservation,\n                                   intrinsics: simd_float3x3, imageSize: CGSize) -> Float? {\n        guard let points = try? observation.recognizedPoints(.all),\n              let index = points[.indexMCP], let little = points[.littleMCP],\n              index.confidence > 0.2, little.confidence > 0.2 else { return nil }\n        let dx = Float(index.location.x - little.location.x) * Float(imageSize.width)\n        let dy = Float(index.location.y - little.location.y) * Float(imageSize.height)\n        let pixelWidth = hypotf(dx, dy)\n        guard pixelWidth > 8 else { return nil }\n        let focalPixels = intrinsics.columns.0.x\n        // 85 mm is a conservative nominal palm breadth; clamp to a useful near-field range.\n        return max(0.22, min(1.15, focalPixels * 0.085 / pixelWidth))\n    }\n\n    private func makeHand(_ observation: VNHumanHandPoseObservation,
                           intrinsics: simd_float3x3, imageSize: CGSize,
                           cameraToWorld: simd_float4x4, depth: Float,
                           timestamp: TimeInterval) -> KLiOSHandState {
@@ -217,7 +233,7 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         return simd_quatf(basis)
     }
 
-    private func unproject(_ normalized: CGPoint, intrinsics: simd_float3x3,
+    func viewerPoint(_ joint: KLiOSHandJoint) -> SIMD2<Float> {\n        let relative = headPose.orientation.inverse.act(joint.position - headPose.position)\n        let depth = max(0.12, -relative.z)\n        return SIMD2<Float>(0.5 + relative.x / (2.0 * depth),\n                            0.5 - relative.y / (2.0 * depth))\n    }\n\n    private func unproject(_ normalized: CGPoint, intrinsics: simd_float3x3,
                            imageSize: CGSize, depth: Float) -> SIMD3<Float> {
         let u = Float(normalized.x) * Float(imageSize.width)
         let v = (1 - Float(normalized.y)) * Float(imageSize.height)
