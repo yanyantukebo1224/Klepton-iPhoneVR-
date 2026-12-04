@@ -51,7 +51,7 @@ RUNTIME_SHIP := runtime/kl_env.c runtime/kl_image.c runtime/kl_stub_cells.S runt
            runtime/libc/kl_libc.c runtime/libc/kl_libc_slink.c runtime/libc/kl_pthread.c runtime/kl_dl.c \
            runtime/guest/kl_ndk.c runtime/kl_x18.c runtime/kl_target.c \
            $(RUNTIME_JNI) \
-           runtime/gfx/kl_egl.c runtime/media/kl_opensl.c runtime/media/kl_audio.c runtime/xr/kl_ovrp.c \
+           runtime/gfx/kl_egl.c runtime/media/kl_opensl.c runtime/media/kl_audio.c runtime/xr/kl_hand_tracking.c runtime/xr/kl_ovrp.c \
            runtime/xr/kl_ovrp_sret.S runtime/gfx/kl_reproject.c runtime/gfx/kl_present.c \
            runtime/xr/kl_ovrplat.c runtime/xr/kl_openxr.c runtime/media/kl_mediandk.c runtime/media/kl_vtdec.c runtime/media/kl_avdec.m \
            runtime/gfx/kl_vulkan.c \
@@ -650,7 +650,8 @@ build/t_fove: tests/t_fove.c $(RUNTIME) $(RUNTIME_HDRS)
 # Each test writes to a log and is checked BEFORE the log is filtered. Piping a
 # test straight into tail/grep would hand make the filter's exit status instead
 # of the test's, so a failing test would leave the sweep green.
-check: build/t_opus build/t_variadic build/t_load build/t_il2cpp build/m_boot build/t_haptics build/t_hevc build/t_xrspace build/t_xrinput build/t_softinput build/t_ctr build/t_bcast build/t_fault build/t_glcaps build/t_fove build/t_x18race build/klepton-ld build/t_audio build/t_sem build/t_mtx build/t_tgkill build/t_posebound build/t_ovrpfloor build/t_jniobj build/t_uevk
+check: build/t_hand_tracking build/t_opus build/t_variadic build/t_load build/t_il2cpp build/m_boot build/t_haptics build/t_hevc build/t_xrspace build/t_xrinput build/t_softinput build/t_ctr build/t_bcast build/t_fault build/t_glcaps build/t_fove build/t_x18race build/klepton-ld build/t_audio build/t_sem build/t_mtx build/t_tgkill build/t_posebound build/t_ovrpfloor build/t_jniobj build/t_uevk
+	@echo "=== hand tracking ===" && ./build/t_hand_tracking
 	@echo "=== variadic ABI ===" && ./build/t_variadic
 	@./build/t_x18race > build/x18race.log 2>&1 || { cat build/x18race.log; exit 1; }
 	@head -1 build/x18race.log && tail -1 build/x18race.log
@@ -1116,6 +1117,17 @@ build/t_haptics: tests/t_haptics.c $(RUNTIME) $(RUNTIME_HDRS)
 .PHONY: haptics
 haptics: build/t_haptics
 	@./build/t_haptics
+
+# The backend-neutral hand input seam: Vision's 21 landmarks become stable
+# tracking-space joint samples and 24 legacy-hand segment frames. No OVR ABI
+# structs are guessed here; the OVR adapter consumes this snapshot separately.
+build/t_hand_tracking: tests/t_hand_tracking.c runtime/xr/kl_hand_tracking.c runtime/xr/kl_hand_tracking.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ tests/t_hand_tracking.c runtime/xr/kl_hand_tracking.c -lm -pthread
+
+.PHONY: hand_tracking
+hand_tracking: build/t_hand_tracking
+	@./build/t_hand_tracking
 
 # The block-seam harness. Models the guest's mixer — a copy-callback in front of
 # an asynchronous producer — so the AAudio path can be measured on the host,
