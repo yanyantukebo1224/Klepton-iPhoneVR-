@@ -963,6 +963,34 @@ xros-sim: build/xrsim/libklepton.dylib
 	@printf '  xrsim      '; xcrun vtool -show-build $< | grep -E 'platform' | tr -d '\n'
 	@printf '  %s\n' "$$(ls -l $< | awk '{print $$5" bytes"}')"
 
+# iOS device runtime. Keep this separate from the visionOS target: the
+# iPhone host uses UIKit/ARKit and an iOS SDK, but shares the platform-neutral
+# guest runtime and the kl_app bundle entry point.
+IOS_SDK := $(shell xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
+IOS_CFLAGS := -g -O1 -Wall -Wextra -Wno-unused-parameter -target arm64-apple-ios16.0 -isysroot $(IOS_SDK) $(MVK_INC) $(RUNTIME_INC)
+IOS_RUNTIME := $(RUNTIME_SHIP) visionos/Sources/kl_app.c
+
+.PHONY: ios-device
+ios-device: build/ios/libklepton.dylib
+	@printf '  ios        '; xcrun vtool -show-build $< | grep -E 'platform' | tr -d '\n'
+	@printf '  %s\n' "$(ls -l $< | awk '{print $5" bytes"}')"
+
+build/ios/libklepton.a: $(IOS_RUNTIME) $(RUNTIME_ALL_HDRS) visionos/Sources/kl_app.h
+	@mkdir -p build/ios/obj
+	@rm -f $@ build/ios/obj/*.o
+	@set -e; for s in $(IOS_RUNTIME); do \
+	  o=build/ios/obj/$(basename $s | sed 's/\\.[cSm]$/.o/'); \
+	  $(CC) $(IOS_CFLAGS) -c $s -o $o; \
+	done
+	@ar rcs $@ build/ios/obj/*.o
+
+build/ios/libklepton.dylib: build/ios/libklepton.a
+	@$(CC) -target arm64-apple-ios16.0 -isysroot $(IOS_SDK) -arch arm64 \
+	   -dynamiclib -o $@ -Wl,-all_load $< -lz -framework AudioToolbox \
+	   -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework IOSurface \
+	   -framework CoreFoundation -framework AVFoundation -framework Foundation \
+	   -install_name @rpath/KleptonRuntime.framework/KleptonRuntime
+
 # The two archives as one XCFramework, so the app target links the right slice
 # without a per-platform search path. Xcode resolves the slice from the
 # destination; getting that wrong otherwise fails as a confusing arch mismatch.
