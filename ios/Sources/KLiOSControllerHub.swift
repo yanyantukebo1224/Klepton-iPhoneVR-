@@ -12,7 +12,7 @@ final class KLiOSControllerHub: ObservableObject {
     @Published var simulatedStick = [SIMD2<Float>](repeating: .zero, count: 2)
 
     private var controllers: [ObjectIdentifier: GCController] = [:]
-    private var assignment: [ObjectIdentifier: Int] = [:]
+    private var assignment: [ObjectIdentifier: [Int]] = [:]
     private var observers: [NSObjectProtocol] = []
     private var nextFallbackHand = 0
 
@@ -47,7 +47,7 @@ final class KLiOSControllerHub: ObservableObject {
         let id = ObjectIdentifier(controller)
         guard controllers[id] == nil else { return }
         controllers[id] = controller
-        assignment[id] = assignHand(for: controller)
+        assignment[id] = assignHands(for: controller)
         controller.extendedGamepad?.valueChangedHandler = { [weak self, weak controller] _, _ in
             guard let self, let controller else { return }
             self.refresh(controller)
@@ -67,25 +67,26 @@ final class KLiOSControllerHub: ObservableObject {
 
     private func detach(_ controller: GCController) {
         let id = ObjectIdentifier(controller)
-        let hand = assignment[id] ?? 0
+        let hands = assignment[id] ?? [0, 1]
         controllers.removeValue(forKey: id)
         assignment.removeValue(forKey: id)
-        states[hand] = KLiOSControllerState()
+        for hand in hands { states[hand] = KLiOSControllerState() }
         publish()
     }
 
-    private func assignHand(for controller: GCController) -> Int {
+    private func assignHands(for controller: GCController) -> [Int] {
         let name = controller.vendorName?.lowercased() ?? ""
-        if name.contains("left") { return 0 }
-        if name.contains("right") { return 1 }
-        let hand = nextFallbackHand
-        nextFallbackHand = (nextFallbackHand + 1) % 2
-        return hand
+        if name.contains("left") || name.contains("(l)") { return [0] }
+        if name.contains("right") || name.contains("(r)") { return [1] }
+        // A combined Joy-Con pair or a conventional full gamepad carries both
+        // hand channels in one extended profile.
+        return [0, 1]
     }
 
     private func refresh(_ controller: GCController) {
         let id = ObjectIdentifier(controller)
-        let hand = assignment[id] ?? 0
+        let hands = assignment[id] ?? [0, 1]
+        for hand in hands {
         var state = KLiOSControllerState()
         state.isConnected = true
         state.vendorName = controller.vendorName ?? "Game Controller"
@@ -124,6 +125,7 @@ final class KLiOSControllerHub: ObservableObject {
         // GCMotion is optional. Never synthesize an IMU orientation from button
         // state or a zero-filled quaternion when a controller has no sensor.
         if let motion = controller.motion {
+            if motion.sensorsRequireManualActivation { motion.sensorsActive = true }
             if motion.hasAttitude {
                 let q = motion.attitude.quaternion
                 state.orientation = simd_quatf(ix: Float(q.x), iy: Float(q.y),
@@ -149,6 +151,7 @@ final class KLiOSControllerHub: ObservableObject {
             state.poseSource = "no IMU — buttons/sticks only"
         }
         states[hand] = state
+        }
         publish()
     }
 
