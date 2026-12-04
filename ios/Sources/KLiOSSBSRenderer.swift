@@ -1,5 +1,6 @@
 import Metal
 import MetalKit
+import QuartzCore
 import simd
 
 final class KLiOSSBSRenderer: NSObject, MTKViewDelegate {
@@ -8,6 +9,10 @@ final class KLiOSSBSRenderer: NSObject, MTKViewDelegate {
     private var pipeline: MTLRenderPipelineState?
     private var frameNumber: UInt64 = 0
     private let lock = NSLock()
+    private weak var hostView: MTKView?
+    private var runtimeDisplayLink: CADisplayLink?
+    private var runtimeCompositorStarted = false
+    static var current: KLiOSSBSRenderer?
 
     init?(view: MTKView) {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -15,6 +20,8 @@ final class KLiOSSBSRenderer: NSObject, MTKViewDelegate {
         self.device = device
         self.queue = queue
         super.init()
+        Self.current = self
+        hostView = view
         view.device = device
         view.colorPixelFormat = .bgra8Unorm_srgb
         view.framebufferOnly = true
@@ -64,6 +71,35 @@ final class KLiOSSBSRenderer: NSObject, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+    /// Switches the MTKView's CAMetalLayer from the preview renderer to Klepton's
+    /// existing kl_view_mtl compositor. The compositor retries startup until the
+    /// guest has created its eye textures, then presents at display-link cadence.
+    func enableRuntimeCompositor() {
+        guard let view = hostView else { return }
+        view.isPaused = true
+        view.delegate = nil
+        runtimeDisplayLink?.invalidate()
+        runtimeDisplayLink = CADisplayLink(target: self, selector: #selector(runtimeTick))
+        runtimeDisplayLink?.add(to: .main, forMode: .common)
+    }
+
+    func stopRuntimeCompositor() {
+        runtimeDisplayLink?.invalidate()
+        runtimeDisplayLink = nil
+        if runtimeCompositorStarted { KLiOSRuntimeStopMetal() }
+        runtimeCompositorStarted = false
+    }
+
+    @objc private func runtimeTick() {
+        guard let view = hostView, let layer = view.layer as? CAMetalLayer else { return }
+        if !runtimeCompositorStarted {
+            runtimeCompositorStarted = KLiOSRuntimeAttachMetalLayer(layer) != 0
+            return
+        }
+        let size = layer.drawableSize
+        _ = KLiOSRuntimePresentMetal(Int(size.width), Int(size.height))
+    }
 
     func draw(in view: MTKView) {
         guard let drawable = view.currentDrawable,
