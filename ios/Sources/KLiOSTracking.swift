@@ -238,8 +238,9 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         let sampleTime = hand.timestamp > 0
             ? hand.timestamp : ProcessInfo.processInfo.systemUptime
         packed.withUnsafeBufferPointer { buffer in
+            guard let baseAddress = buffer.baseAddress else { return }
             _ = KLiOSRuntimePublishHandSnapshot(
-                Int32(side), buffer.baseAddress, UInt32(names.count),
+                Int32(side), baseAddress, UInt32(names.count),
                 sampleTime, hand.isTracked ? 1 : 0)
         }
     }
@@ -273,13 +274,13 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
             let local = unproject(point.location, intrinsics: intrinsics,
                                   imageSize: imageSize, depth: depth)
             let world4 = cameraToWorld * SIMD4<Float>(local.x, local.y, local.z, 1)
-            joints.append(KLiOSHandJoint(id: name.rawValue,
+            joints.append(KLiOSHandJoint(id: name.rawValue.rawValue,
                                          position: SIMD3<Float>(world4.x, world4.y, world4.z),
                                          confidence: point.confidence,
                                          imagePosition: SIMD2<Float>(Float(point.location.x),
                                                                       Float(1.0 - point.location.y))))
         }
-        let wrist = joints.first { $0.id == VNHumanHandPoseObservation.JointName.wrist.rawValue }
+        let wrist = joints.first { $0.id == VNHumanHandPoseObservation.JointName.wrist.rawValue.rawValue }
         let wristPose = wrist.map {
             KLiOSPose(position: $0.position,
                       orientation: Self.estimatePalmOrientation(joints) ?? simd_quatf(angle: 0, axis: SIMD3<Float>(0,1,0)),
@@ -327,7 +328,7 @@ final class KLiOSTracking: NSObject, ObservableObject, ARSessionDelegate {
         let sampleDelta = currentHand.timestamp - previousPublishedHands[side].timestamp
         guard sampleDelta > 0.001 else { return current }
         let prediction = min(0.045, age)
-        let factor = min(1.45, 1.0 + prediction / sampleDelta)
+        let factor = Float(min(1.45, 1.0 + prediction / sampleDelta))
         return KLiOSPose(
             position: previous.position + (current.position - previous.position) * factor,
             orientation: simd_slerp(previous.orientation, current.orientation, factor),
