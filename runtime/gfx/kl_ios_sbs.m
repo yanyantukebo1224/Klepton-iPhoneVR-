@@ -221,7 +221,7 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
     }
 
     [encoder endEncoding];
-    if (!rendered_count) {
+    if (rendered_count < 2) {
         [command commit];
         return 0;
     }
@@ -229,6 +229,10 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
     [command commit];
     g_last_frame = frame;
     return rendered_count;
+}
+
+int kl_ios_sbs_has_frame(void) {
+    return g_started && g_last_frame != 0;
 }
 
 void kl_ios_sbs_stop(void) {
