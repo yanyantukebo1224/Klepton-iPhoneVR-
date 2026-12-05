@@ -35,3 +35,4 @@ KL_TARGET_ROW("wrath2", "wrath2", "wrath2.apk", "wrath2/assets", "wrath2/lib/arm
 KL_TARGET_ROW("zix", "zix", "zix.apk", "zix/assets", "zix/lib/arm64-v8a", "libmain", "zix", "obb", KL_GUEST_UNITY)
 
 #define KL_TARGET_DEFAULT_NAME "beatsaber"
+
