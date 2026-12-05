@@ -221,13 +221,11 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
     }
 
     [encoder endEncoding];
-    if (rendered_count < 2) {
-        [command commit];
-        return 0;
-    }
+    // Always release the drawable, even while the guest is still creating
+    // its second eye texture. The Swift overlay remains until BOTH eyes arrive.
     [command presentDrawable:drawable];
     [command commit];
-    g_last_frame = frame;
+    g_last_frame = (rendered_count == 2) ? frame : 0;
     return rendered_count;
 }
 
