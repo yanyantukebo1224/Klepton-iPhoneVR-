@@ -23,8 +23,7 @@ fi
 
 # The app, build scripts and native runtime must agree on every target's
 # APK/tree/entry/OBB metadata. Catch drift before producing an installable IPA.
-python3 -c 'import ast, pathlib; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$ROOT/visionos/targets.py" 2>/dev/null || \
-  python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$ROOT/visionos/targets.py"
+python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$ROOT/visionos/targets.py"
 python3 "$ROOT/visionos/targets.py" --c-table > "$PWD/build/kl_target_table.generated.h"
 if ! cmp -s "$ROOT/runtime/kl_target_table.h" "$PWD/build/kl_target_table.generated.h"; then
   echo "Runtime target table is stale; regenerate it with: make targets" >&2
