@@ -613,8 +613,9 @@ struct KLiOSRootView: View {
             if item.kind == "APK" || item.kind == "OBB" {
                 Button {
                     do {
-                        runtimeMessage = try library.stage(item, for: selectedTarget)
+                        let stagedMessage = try library.stage(item, for: selectedTarget)
                         checkRuntime()
+                        runtimeMessage = "\(stagedMessage)\n\(runtimeMessage)"
                     } catch {
                         runtimeMessage = error.localizedDescription
                     }
