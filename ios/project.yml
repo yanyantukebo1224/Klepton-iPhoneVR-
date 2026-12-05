@@ -2,12 +2,12 @@ name: KleptonIOS
 options:
   bundleIdPrefix: dev.klepton
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
   createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
     SUPPORTS_MACCATALYST: "NO"
     ENABLE_PREVIEWS: "YES"
@@ -40,6 +40,8 @@ targets:
       - path: Sources
         excludes:
           - KLiOSSDLMain.m
+    resources:
+      - path: build/GuestFrameworks/GuestRuntimeManifest.json
     dependencies:
       - package: ZIPFoundation
         product: ZIPFoundation
