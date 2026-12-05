@@ -164,7 +164,7 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
     [encoder setFragmentSamplerState:g_sampler atIndex:0];
 
     const double half_width = (double)pixel_width * 0.5;
-    int rendered = 0;
+    int rendered_count = 0;
     for (int eye = 0; eye < 2; eye++) {
         int slice = 0;
         void *texture_ptr = kl_glfb_eye_mtl_texture(eye, stage, &slice);
@@ -217,18 +217,18 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
         [encoder setFragmentTexture:sample atIndex:0];
         [encoder setFragmentBytes:&uniforms length:sizeof uniforms atIndex:0];
         [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-        rendered++;
+        rendered_count++;
     }
 
     [encoder endEncoding];
-    if (!rendered) {
+    if (!rendered_count) {
         [command commit];
         return 0;
     }
     [command presentDrawable:drawable];
     [command commit];
     g_last_frame = frame;
-    return rendered;
+    return rendered_count;
 }
 
 void kl_ios_sbs_stop(void) {
