@@ -152,6 +152,7 @@ struct KLiOSRootView: View {
     @AppStorage("klepton.runtime.target") private var selectedTarget = "beatsaber"
     @State private var selectedTab = 0
     @State private var showImporter = false
+    @State private var showRuntimeDisplay = false
     @State private var runtimeMessage = "Runtime files have not been checked"
     @State private var runtimeReady = false
     @State private var simulator = false
@@ -198,6 +199,12 @@ struct KLiOSRootView: View {
                 .tag(3)
         }
         .tint(Color(red: 0.48, green: 0.76, blue: 1.0))
+        // The game compositor must never reuse the 170pt diagnostic preview.
+        // Give it a dedicated, edge-to-edge landscape surface.
+        .fullScreenCover(isPresented: $showRuntimeDisplay) {
+            KLiOSRuntimeDisplay()
+                .statusBarHidden(true)
+        }
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: [.data],
@@ -652,7 +659,7 @@ struct KLiOSRootView: View {
         let result = KLiOSRuntimeBoot(Bundle.main.bundlePath, docs.path)
         if result == 0 {
             runtimeMessage = "Guest thread started. State: \(KLiOSRuntimeGuestState())"
-            KLiOSSBSRenderer.current?.enableRuntimeCompositor()
+            showRuntimeDisplay = true
         } else {
             runtimeMessage = KLiOSRuntimeStatus().map { String(cString: $0) } ?? "Runtime boot failed (\(result))"
             runtimeReady = false
@@ -738,14 +745,66 @@ private struct KLiOSSecondaryButton: ButtonStyle {
     }
 }
 
+private struct KLiOSRuntimeDisplay: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            KLiOSMetalPreview { renderer in
+                renderer.enableRuntimeCompositor()
+            }
+            .ignoresSafeArea()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Button {
+                KLiOSRuntimeStopGuest()
+                dismiss()
+            } label: {
+                Label("Exit VR", systemImage: "xmark")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            .padding(.top, 12)
+            .padding(.trailing, 14)
+        }
+        .background(.black)
+        .persistentSystemOverlays(.hidden)
+    }
+}
+
 private struct KLiOSMetalPreview: UIViewRepresentable {
+    var onRendererReady: ((KLiOSSBSRenderer) -> Void)? = nil
+
     func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         view.backgroundColor = .black
-        context.coordinator.renderer = KLiOSSBSRenderer(view: view)
+        view.autoResizeDrawable = true
+        view.framebufferOnly = true
+        if let renderer = KLiOSSBSRenderer(view: view) {
+            context.coordinator.renderer = renderer
+            if let onRendererReady {
+                DispatchQueue.main.async { onRendererReady(renderer) }
+            }
+        }
         return view
     }
-    func updateUIView(_ uiView: MTKView, context: Context) {}
-    final class Coordinator { var renderer: KLiOSSBSRenderer? }
+
+    func updateUIView(_ uiView: MTKView, context: Context) {
+        // MTKView owns drawable resizing; the compositor reads drawableSize in
+        // physical pixels rather than assuming points or a fixed phone ratio.
+    }
+
+    static func dismantleUIView(_ uiView: MTKView, coordinator: Coordinator) {
+        coordinator.renderer?.stopRuntimeCompositor()
+        coordinator.renderer = nil
+    }
+
+    final class Coordinator {
+        var renderer: KLiOSSBSRenderer?
+    }
 }
