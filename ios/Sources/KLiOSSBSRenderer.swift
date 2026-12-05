@@ -48,14 +48,7 @@ final class KLiOSSBSRenderer: NSObject, MTKViewDelegate {
         }
         fragment float4 kl_fragment(VOut in [[stage_in]],
                                     constant uint &eye [[buffer(0)]]) {
-            float2 uv = in.uv;
-            float grid = step(0.985, fract(uv.x * 12.0)) +
-                         step(0.985, fract(uv.y * 8.0));
-            float eyeTint = eye == 0 ? 0.12 : 0.22;
-            float3 base = eye == 0
-                ? float3(0.08 + eyeTint * uv.x, 0.20 + 0.25 * uv.y, 0.35)
-                : float3(0.30, 0.12 + 0.20 * uv.y, 0.08 + eyeTint * uv.x);
-            return float4(base + grid * 0.12, 1.0);
+            return float4(0.0, 0.0, 0.0, 1.0);
         }
         """
         do {
