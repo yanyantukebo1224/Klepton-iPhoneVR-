@@ -965,14 +965,12 @@ private struct KLiOSRuntimeDisplay: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(count: 3) { showDiagnostics.toggle() }
+            Color.black.ignoresSafeArea()
 
-            KLiOSMetalPreview { renderer in
-                renderer.enableRuntimeCompositor()
-            }
+            KLiOSMetalPreview(
+                onRendererReady: { renderer in renderer.enableRuntimeCompositor() },
+                onThreeFingerTap: { showDiagnostics.toggle() }
+            )
             .ignoresSafeArea()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -1012,6 +1010,7 @@ private struct KLiOSRuntimeDisplay: View {
 }
 private struct KLiOSMetalPreview: UIViewRepresentable {
     var onRendererReady: ((KLiOSSBSRenderer) -> Void)? = nil
+    var onThreeFingerTap: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1020,6 +1019,15 @@ private struct KLiOSMetalPreview: UIViewRepresentable {
         view.backgroundColor = .black
         view.autoResizeDrawable = true
         view.framebufferOnly = true
+        let threeFingerTap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleThreeFingerTap(_:))
+        )
+        threeFingerTap.numberOfTouchesRequired = 3
+        threeFingerTap.numberOfTapsRequired = 1
+        threeFingerTap.cancelsTouchesInView = false
+        view.addGestureRecognizer(threeFingerTap)
+        context.coordinator.onThreeFingerTap = onThreeFingerTap
         if let renderer = KLiOSSBSRenderer(view: view) {
             context.coordinator.renderer = renderer
             if let onRendererReady {
@@ -1030,6 +1038,7 @@ private struct KLiOSMetalPreview: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: MTKView, context: Context) {
+        context.coordinator.onThreeFingerTap = onThreeFingerTap
         // MTKView owns drawable resizing; the compositor reads drawableSize in
         // physical pixels rather than assuming points or a fixed phone ratio.
     }
@@ -1039,7 +1048,13 @@ private struct KLiOSMetalPreview: UIViewRepresentable {
         coordinator.renderer = nil
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject {
         var renderer: KLiOSSBSRenderer?
+        var onThreeFingerTap: (() -> Void)?
+
+        @objc func handleThreeFingerTap(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended else { return }
+            onThreeFingerTap?()
+        }
     }
 }
