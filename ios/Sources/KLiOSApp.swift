@@ -144,6 +144,7 @@ private final class KLiOSLibrary: ObservableObject {
 
 // MARK: - App shell
 
+@MainActor
 struct KLiOSRootView: View {
     @StateObject private var tracking = KLiOSTracking()
     @StateObject private var controllers = KLiOSControllerHub()
@@ -173,7 +174,9 @@ struct KLiOSRootView: View {
         ("hl1", "Half-Life", "SDL / GLES", "libxash"),
         ("hl2", "Half-Life 2", "SDL", "liblauncher"),
         ("portal", "Portal", "SDL", "liblauncher"),
-        ("vicecity", "Vice City", "Native OpenXR", "libmiamivr")
+        ("vicecity", "Vice City", "Native OpenXR", "libmiamivr"),
+        ("vampire", "Vampire: The Masquerade", "Unreal Engine 4", "libUE4"),
+        ("zix", "ZIX", "Unity / IL2CPP", "libmain")
     ]
 
     var body: some View {
@@ -366,7 +369,7 @@ struct KLiOSRootView: View {
                     }
                     .onDelete(perform: library.remove)
                 }
-                Text("Supported runtime profiles")
+                Text("Runtime profile catalog")
                     .font(.headline).padding(.top, 8)
                 ForEach(targets, id: \.id) { target in
                     HStack(spacing: 12) {
