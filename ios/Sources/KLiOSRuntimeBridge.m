@@ -8,7 +8,7 @@
 #include "kl_app.h"
 #include "kl_ovrp.h"
 #include "kl_hand_tracking.h"
-#include "kl_view_mtl.h"
+#include "kl_ios_sbs.h"
 #endif
 
 void KLiOSRuntimeSetHeadPose(KLiOSPose7 p, double t) {
@@ -87,7 +87,7 @@ const char *KLiOSRuntimeStatus(void) {
 
 int KLiOSRuntimeAttachMetalLayer(void *layer) {
 #if KL_ENABLE_RUNTIME
-    return kl_viewmtl_start(layer);
+    return kl_ios_sbs_start(layer);
 #else
     (void)layer;
     return 0;
@@ -96,7 +96,7 @@ int KLiOSRuntimeAttachMetalLayer(void *layer) {
 
 int KLiOSRuntimePresentMetal(int width, int height) {
 #if KL_ENABLE_RUNTIME
-    return kl_viewmtl_present(width, height);
+    return kl_ios_sbs_present(width, height);
 #else
     (void)width; (void)height;
     return 0;
@@ -105,14 +105,14 @@ int KLiOSRuntimePresentMetal(int width, int height) {
 
 void KLiOSRuntimeStopMetal(void) {
 #if KL_ENABLE_RUNTIME
-    kl_viewmtl_stop();
+    kl_ios_sbs_stop();
 #endif
 }
 
 
 void KLiOSRuntimeStopGuest(void) {
 #if KL_ENABLE_RUNTIME
+    kl_ios_sbs_stop();
     kl_app_guest_stop();
-    kl_viewmtl_stop();
 #endif
 }
