@@ -1,5 +1,5 @@
 name: iOS device build (unsigned IPA)
-# Triggered after the iOS Makefile shell-variable fix.
+# Triggered after the second iOS Makefile shell-variable escaping fix.
 
 on:
   workflow_dispatch:
