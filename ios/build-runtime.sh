@@ -20,7 +20,7 @@ cat > "$FRAMEWORK/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key><string>FMWK</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>MinimumOSVersion</key><string>16.0</string>
+  <key>MinimumOSVersion</key><string>17.0</string>
 </dict>
 </plist>
 PLIST
