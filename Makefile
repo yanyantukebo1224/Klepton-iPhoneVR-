@@ -967,7 +967,7 @@ xros-sim: build/xrsim/libklepton.dylib
 # iPhone host uses UIKit/ARKit and an iOS SDK, but shares the platform-neutral
 # guest runtime and the kl_app bundle entry point.
 IOS_SDK := $(shell xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
-IOS_CFLAGS := -g -O1 -Wall -Wextra -Wno-unused-parameter -target arm64-apple-ios16.0 -isysroot $(IOS_SDK) $(MVK_INC) $(RUNTIME_INC)
+IOS_CFLAGS := -g -O1 -Wall -Wextra -Wno-unused-parameter -target arm64-apple-ios17.0 -isysroot $(IOS_SDK) $(MVK_INC) $(RUNTIME_INC)
 IOS_RUNTIME := $(RUNTIME_SHIP) visionos/Sources/kl_app.c runtime/gfx/kl_ios_sbs.m
 
 .PHONY: ios-device
@@ -985,10 +985,11 @@ build/ios/libklepton.a: $(IOS_RUNTIME) $(RUNTIME_ALL_HDRS) visionos/Sources/kl_a
 	@ar rcs $@ build/ios/obj/*.o
 
 build/ios/libklepton.dylib: build/ios/libklepton.a
-	@$(CC) -target arm64-apple-ios16.0 -isysroot $(IOS_SDK) -arch arm64 \
+	@$(CC) -target arm64-apple-ios17.0 -isysroot $(IOS_SDK) -arch arm64 \
 	   -dynamiclib -o $@ -Wl,-all_load $< -lz -framework AudioToolbox \
 	   -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework IOSurface \
 	   -framework CoreFoundation -framework AVFoundation -framework Foundation \
+	   -framework Metal -framework QuartzCore \
 	   -install_name @rpath/KleptonRuntime.framework/KleptonRuntime
 
 # The two archives as one XCFramework, so the app target links the right slice
