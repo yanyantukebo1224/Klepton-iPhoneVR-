@@ -305,240 +305,336 @@ struct KLiOSRootView: View {
     }
 
     private var homePage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                ZStack(alignment: .bottomLeading) {
-                    RoundedRectangle(cornerRadius: 28)
-                        .fill(LinearGradient(
-                            colors: [Color(red: 0.12, green: 0.25, blue: 0.43),
-                                     Color(red: 0.20, green: 0.12, blue: 0.34),
-                                     Color(red: 0.05, green: 0.08, blue: 0.15)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        ))
-                    Circle().fill(.white.opacity(0.07)).frame(width: 190).blur(radius: 2)
-                        .offset(x: 210, y: -55)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("IPHONE VR PLATFORM", systemImage: "visionpro")
-                            .font(.caption.weight(.bold)).tracking(1.6)
-                            .foregroundStyle(.cyan)
-                        Text("Your games.\nA new perspective.")
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Klepton brings native XR runtime experiments, optical tracking and controller input together.")
-                            .font(.subheadline).foregroundStyle(.white.opacity(0.76))
-                        HStack(spacing: 8) {
-                            Image(systemName: "cube.transparent")
-                            Text("\(library.items.count) imported packages")
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 720
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    if wide {
+                        HStack(alignment: .stretch, spacing: 18) {
+                            homeHeroCard
+                                .frame(maxWidth: .infinity)
+                            runtimeStatusCard
+                                .frame(width: min(geometry.size.width * 0.38, 390))
                         }
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(.white.opacity(0.12), in: Capsule())
+                        .frame(minHeight: 270)
+                        HStack(spacing: 14) {
+                            metricCard("Head tracking", value: tracking.trackingAvailable ? "6DoF" : "Standby", icon: "gyroscope")
+                            metricCard("Hands detected", value: "\(tracking.hands.filter { $0.isTracked }.count) / 2", icon: "hand.raised")
+                            metricCard("Controllers", value: "\(controllers.states.filter { $0.isConnected }.count) connected", icon: "gamecontroller")
+                        }
+                    } else {
+                        homeHeroCard
+                        runtimeStatusCard
+                        HStack(spacing: 10) {
+                            metricCard("Head tracking", value: tracking.trackingAvailable ? "6DoF" : "Standby", icon: "gyroscope")
+                            metricCard("Controllers", value: "\(controllers.states.filter { $0.isConnected }.count) connected", icon: "gamecontroller")
+                        }
                     }
-                    .padding(22)
-                }
-                .frame(minHeight: 225)
 
-                sectionTitle("Runtime status", subtitle: "Check the embedded guest before launching")
-                HStack(spacing: 12) {
-                    Image(systemName: runtimeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.title2)
-                        .foregroundStyle(runtimeReady ? .green : .orange)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(runtimeReady ? "Guest runtime available" : "Guest runtime not provisioned")
-                            .font(.headline)
-                        Text(runtimeMessage)
-                            .font(.caption).foregroundStyle(.secondary)
-                            .lineLimit(3)
+                    sectionTitle("Quick actions", subtitle: "Manage your game packages and input devices")
+                    HStack(spacing: 12) {
+                        Button { selectedTab = 1; showImporter = true } label: {
+                            Label("Import game", systemImage: "plus.square.fill")
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                        }
+                        .buttonStyle(KLiOSPrimaryButton())
+                        Button { selectedTab = 2 } label: {
+                            Label("Tracking setup", systemImage: "viewfinder")
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                        }
+                        .buttonStyle(KLiOSSecondaryButton())
                     }
-                    Spacer(minLength: 0)
-                }
-                .padding(16)
-                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
-                HStack(spacing: 10) {
-                    Button { checkRuntime() } label: {
-                        Label("Check again", systemImage: "arrow.clockwise")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(KLiOSSecondaryButton())
-                    Button { bootRuntime() } label: {
-                        Label("Start runtime", systemImage: "play.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(KLiOSPrimaryButton())
-                    .disabled(!runtimeReady)
-                }
 
-                sectionTitle("Continue building", subtitle: "QuestCraft is being ported as a separate Java/JNI target")
-                HStack(spacing: 14) {
-                    Image(systemName: "gamecontroller.fill")
-                        .font(.title).foregroundStyle(.cyan)
-                        .frame(width: 54, height: 54)
-                        .background(.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("QuestCraft for iPhone").font(.headline)
-                        Text("Android APK import is only data intake. The iOS Java runtime, Pojlib host and LWJGL bridge are still required.")
-                            .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 14) {
+                        Image(systemName: "hammer.fill")
+                            .font(.title2).foregroundStyle(.cyan)
+                            .frame(width: 48, height: 48)
+                            .background(.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("QuestCraft iOS port").font(.headline)
+                            Text("The Android launcher still needs an iOS Java/JNI/LWJGL host. Imported APK files are data, not executable iOS code.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .padding(16)
+                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
                 }
-                .padding(15)
-                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
-
-                sectionTitle("Quick access", subtitle: "Your platform at a glance")
-                HStack(spacing: 10) {
-                    metricCard("Head tracking", value: tracking.trackingAvailable ? "6DoF" : "Standby", icon: "gyroscope")
-                    metricCard("Controllers", value: "\(controllers.states.filter { $0.isConnected }.count) connected", icon: "gamecontroller")
-                }
-                Button { selectedTab = 1; showImporter = true } label: {
-                    Label("Import a game package", systemImage: "plus.app.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(KLiOSPrimaryButton())
+                .padding(.horizontal, wide ? 28 : 16)
+                .padding(.vertical, 22)
+                .frame(maxWidth: 1120)
+                .frame(maxWidth: .infinity)
             }
-            .padding(18)
+            .background(KLiOSBackground())
         }
-        .background(KLiOSBackground())
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private var libraryPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Game Library").font(.largeTitle.bold())
-                        Text("APK · OBB · ZIP packages").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button { showImporter = true } label: {
-                        Image(systemName: "plus").font(.headline)
-                            .frame(width: 44, height: 44)
-                            .background(.white.opacity(0.1), in: Circle())
-                    }
-                    .accessibilityLabel("Import packages")
+    private var homeHeroCard: some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 28)
+                .fill(LinearGradient(
+                    colors: [Color(red: 0.10, green: 0.30, blue: 0.48),
+                             Color(red: 0.22, green: 0.14, blue: 0.42),
+                             Color(red: 0.055, green: 0.075, blue: 0.14)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
+            Circle().fill(.white.opacity(0.08))
+                .frame(width: 230, height: 230)
+                .blur(radius: 4)
+                .offset(x: 220, y: -100)
+            VStack(alignment: .leading, spacing: 12) {
+                Label("KLEPTON · IPHONE XR", systemImage: "viewfinder")
+                    .font(.caption.weight(.black)).tracking(1.5)
+                    .foregroundStyle(.cyan)
+                Text("Two eyes.\nOne iPhone.")
+                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("A native XR compatibility layer with stereo output, optical tracking and controller input.")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.78))
+                    .frame(maxWidth: 420, alignment: .leading)
+                HStack(spacing: 8) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                    Text("\(library.items.count) packages in library")
                 }
-                if library.items.isEmpty {
-                    VStack(spacing: 14) {
-                        Image(systemName: "square.stack.3d.up")
-                            .font(.system(size: 42)).foregroundStyle(.cyan)
-                        Text("Your library is empty").font(.title3.bold())
-                        Text("Import APK, OBB or ZIP files. Packages are stored separately; importing an APK does not automatically make its Android code runnable on iOS.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button { showImporter = true } label: {
-                            Label("Import files", systemImage: "plus")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(KLiOSPrimaryButton())
-                    }
-                    .padding(24)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(.white.opacity(0.13), in: Capsule())
+            }
+            .padding(24)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28))
+    }
+
+    private var runtimeStatusCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("RUNTIME", systemImage: "cpu")
+                    .font(.caption.weight(.black)).tracking(1.4)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Circle()
+                    .fill(runtimeReady ? Color.green : Color.orange)
+                    .frame(width: 9, height: 9)
+                Text(runtimeReady ? "READY" : "NOT READY")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(runtimeReady ? .green : .orange)
+            }
+            Image(systemName: runtimeReady ? "checkmark.seal.fill" : "shippingbox")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(runtimeReady ? .green : .cyan)
+            Text(runtimeReady ? "Guest payload verified" : "Game payload missing")
+                .font(.title3.bold())
+            Text(runtimeMessage)
+                .font(.caption).foregroundStyle(.secondary)
+                .lineLimit(5)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 2)
+            Button { bootRuntime() } label: {
+                Label("Launch \(targets.first(where: { $0.id == selectedTarget })?.title ?? "runtime")",
+                      systemImage: "play.fill")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(KLiOSPrimaryButton())
+            .disabled(!runtimeReady)
+            Button { checkRuntime() } label: {
+                Label("Refresh diagnostics", systemImage: "arrow.clockwise")
+                    .font(.caption.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22))
-                } else {
-                    ForEach(library.items) { item in
-                        packageCard(item)
-                    }
-                    .onDelete(perform: library.remove)
-                }
-                Text("Runtime profile catalog")
-                    .font(.headline).padding(.top, 8)
-                ForEach(targets, id: \.id) { target in
-                    HStack(spacing: 12) {
-                        Image(systemName: "cube.fill").foregroundStyle(.cyan)
-                            .frame(width: 36, height: 36)
-                            .background(.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(target.title).font(.subheadline.weight(.semibold))
-                            Text(target.engine).font(.caption).foregroundStyle(.secondary)
+            }
+            .buttonStyle(KLiOSSecondaryButton())
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.07), lineWidth: 1))
+    }
+
+    private var libraryPage: some View {
+        GeometryReader { geometry in
+            let columns = geometry.size.width >= 760
+                ? [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+                : [GridItem(.flexible(), spacing: 12)]
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Game Library").font(.largeTitle.bold())
+                            Text("Your imported APK, OBB and data packages")
+                                .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(target.id == selectedTarget ? "Selected" : "Profile")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(target.id == selectedTarget ? .cyan : .secondary)
+                        Button { showImporter = true } label: {
+                            Image(systemName: "plus")
+                                .font(.headline)
+                                .frame(width: 48, height: 48)
+                                .background(.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 15))
+                        }
+                        .accessibilityLabel("Import packages")
                     }
-                    .padding(12)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
-                    .contentShape(Rectangle())
-                    .onTapGesture { selectedTarget = target.id; checkRuntime() }
+
+                    if library.items.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Image(systemName: "square.stack.3d.up")
+                                .font(.system(size: 34)).foregroundStyle(.cyan)
+                            Text("Your library is empty").font(.title3.bold())
+                            Text("Import a game package. Klepton will index its data and show whether a matching signed iOS guest is available.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Button { showImporter = true } label: {
+                                Label("Import packages", systemImage: "plus")
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                            }
+                            .buttonStyle(KLiOSPrimaryButton())
+                        }
+                        .padding(22)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 22))
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 14) {
+                            ForEach(library.items) { item in packageCard(item) }
+                        }
+                    }
+
+                    sectionTitle("Runtime profiles", subtitle: "A profile is a target definition, not a promise that the game is already runnable")
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(targets, id: \.id) { target in
+                            Button {
+                                selectedTarget = target.id
+                                checkRuntime()
+                            } label: {
+                                HStack(spacing: 11) {
+                                    Image(systemName: "cube.transparent")
+                                        .font(.title3).foregroundStyle(.cyan)
+                                        .frame(width: 40, height: 40)
+                                        .background(.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(target.title).font(.subheadline.weight(.semibold))
+                                            .lineLimit(1)
+                                        Text(target.engine).font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 2)
+                                    if target.id == selectedTarget {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.cyan)
+                                    }
+                                }
+                                .padding(12)
+                                .background(target.id == selectedTarget
+                                    ? .cyan.opacity(0.11) : .white.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 15))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
+                .padding(.horizontal, geometry.size.width >= 760 ? 28 : 16)
+                .padding(.vertical, 22)
+                .frame(maxWidth: 1120)
+                .frame(maxWidth: .infinity)
             }
-            .padding(18)
+            .background(KLiOSBackground())
         }
-        .background(KLiOSBackground())
         .toolbar(.hidden, for: .navigationBar)
     }
 
     private var trackingPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Tracking & Input").font(.largeTitle.bold())
-                Text("Optical tracking and physical controllers stay independent input sources.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                KLiOSMetalPreview()
-                    .frame(height: 170)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .overlay(alignment: .bottomLeading) {
-                        Text("STEREO PREVIEW · runtime eye textures pending")
-                            .font(.caption2.monospaced())
-                            .padding(10)
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= 760
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Tracking & Input").font(.largeTitle.bold())
+                        Text("Live pose sources and controller state")
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
-                HStack(spacing: 10) {
-                    metricCard("Head pose", value: tracking.trackingAvailable ? "Tracking" : "Unavailable", icon: "gyroscope")
-                    metricCard("Vision hands", value: "\(tracking.hands.filter { $0.isTracked }.count) / 2", icon: "hand.raised")
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Optical hand tracking").font(.headline)
-                    Toggle("Finger / hand recognition", isOn: $tracking.handRecognitionEnabled)
-                    ForEach(0..<2, id: \.self) { hand in
-                        HStack {
-                            Text(hand == 0 ? "Left hand" : "Right hand")
-                            Spacer()
-                            Text(handSummary(hand)).foregroundStyle(.secondary)
+                    if wide {
+                        HStack(alignment: .top, spacing: 16) {
+                            trackingSensorsCard
+                            controllerCard
                         }
-                        .font(.subheadline)
+                    } else {
+                        trackingSensorsCard
+                        controllerCard
                     }
-                    Text("Vision estimates hand depth from apparent palm size. It is not a hardware depth sensor.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Game controllers").font(.headline)
-                    ForEach(0..<2, id: \.self) { hand in
-                        let state = controllers.states[hand]
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(hand == 0 ? "LEFT" : "RIGHT").font(.caption.bold())
-                                Spacer()
-                                Text(state.isConnected ? "Connected" : "Not connected")
-                                    .font(.caption).foregroundStyle(state.isConnected ? .green : .secondary)
-                            }
-                            Text(state.isConnected ? state.vendorName : "Connect a controller or Joy-Con")
-                                .font(.subheadline)
-                            Text(state.poseSource).font(.caption2).foregroundStyle(.secondary)
+                    Toggle("Enable simulated tracking controls", isOn: $simulator)
+                        .padding(16)
+                        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+                        .onChange(of: simulator) { enabled in
+                            tracking.setSimulationEnabled(enabled)
+                            controllers.setSimulation(enabled)
+                            updateSimulation()
                         }
-                        .padding(10)
-                        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    Toggle("Controller simulator", isOn: Binding(
-                        get: { controllers.simulationEnabled },
-                        set: { controllers.setSimulation($0) }
-                    ))
+                    if simulator { simulatorPanel }
                 }
-                .padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
-
-                Toggle("Enable simulated tracking controls", isOn: $simulator)
-                    .onChange(of: simulator) { enabled in
-                        tracking.setSimulationEnabled(enabled)
-                        controllers.setSimulation(enabled)
-                        updateSimulation()
-                    }
-                if simulator { simulatorPanel }
+                .padding(.horizontal, wide ? 28 : 16)
+                .padding(.vertical, 22)
+                .frame(maxWidth: 1120)
+                .frame(maxWidth: .infinity)
             }
-            .padding(18)
+            .background(KLiOSBackground())
         }
-        .background(KLiOSBackground())
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var trackingSensorsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Optical tracking", systemImage: "viewfinder")
+                .font(.headline)
+            HStack(spacing: 10) {
+                metricCard("Head pose", value: tracking.trackingAvailable ? "Tracking" : "Unavailable", icon: "gyroscope")
+                metricCard("Tracked hands", value: "\(tracking.hands.filter { $0.isTracked }.count) / 2", icon: "hand.raised")
+            }
+            Toggle("Hand and finger recognition", isOn: $tracking.handRecognitionEnabled)
+            ForEach(0..<2, id: \.self) { hand in
+                HStack {
+                    Label(hand == 0 ? "Left hand" : "Right hand",
+                          systemImage: hand == 0 ? "hand.point.left" : "hand.point.right")
+                    Spacer()
+                    Text(handSummary(hand)).foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+                .padding(11)
+                .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+            }
+            Text("Hand depth is estimated by Vision from camera imagery; it is not a dedicated depth sensor.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var controllerCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Controllers", systemImage: "gamecontroller")
+                .font(.headline)
+            ForEach(0..<2, id: \.self) { hand in
+                let state = controllers.states[hand]
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(hand == 0 ? "LEFT CONTROLLER" : "RIGHT CONTROLLER")
+                            .font(.caption.weight(.bold)).tracking(0.8)
+                        Spacer()
+                        Circle().fill(state.isConnected ? Color.green : Color.gray)
+                            .frame(width: 7, height: 7)
+                        Text(state.isConnected ? "Connected" : "Waiting")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Text(state.isConnected ? state.vendorName : "Connect a controller or Joy-Con")
+                        .font(.subheadline)
+                    Text(state.poseSource).font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding(13)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+            }
+            Toggle("Controller simulator", isOn: Binding(
+                get: { controllers.simulationEnabled },
+                set: { controllers.setSimulation($0) }
+            ))
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var settingsPage: some View {
