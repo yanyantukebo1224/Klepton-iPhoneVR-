@@ -715,13 +715,28 @@ struct KLiOSRootView: View {
         }
 
         let targetMatches = manifestTarget == selectedTarget
-        runtimeReady = hasTranslation && targetMatches && manifestHasEntry
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let folderFedTargets: Set<String> = ["cs1", "hl1", "hl2", "portal", "vicecity"]
+        let packageDataReady: Bool
+        if folderFedTargets.contains(selectedTarget) {
+            packageDataReady = true
+        } else {
+            let assets = documents.appendingPathComponent("\(selectedTarget)/assets", isDirectory: true)
+            let apk = documents.appendingPathComponent("\(selectedTarget).apk")
+            var assetsIsDirectory: ObjCBool = false
+            packageDataReady = FileManager.default.fileExists(atPath: assets.path, isDirectory: &assetsIsDirectory)
+                && assetsIsDirectory.boolValue
+                && FileManager.default.fileExists(atPath: apk.path)
+        }
+        runtimeReady = hasTranslation && targetMatches && manifestHasEntry && packageDataReady
         if runtimeReady {
-            runtimeMessage = "\(selectedTarget): signed iOS translation and entry library verified."
+            runtimeMessage = "\(selectedTarget): signed iOS translation, entry library and staged game data verified."
         } else if let manifestTarget, !targetMatches {
             runtimeMessage = "This build contains '\(manifestTarget)' guest libraries, not '\(selectedTarget)'. Rebuild with KLEPTON_TARGET=\(selectedTarget)."
         } else if hasELFTree && !hasTranslation {
             runtimeMessage = "Android ELF files were found, but raw ELF is not an iOS executable. Translate and embed the full dependency set at build time."
+        } else if hasTranslation && manifestHasEntry && !packageDataReady {
+            runtimeMessage = "Guest code is embedded, but game data is missing. Import the matching APK and tap 'Stage for \(selectedTarget)' in Library."
         } else if hasTranslation && !manifestHasEntry {
             runtimeMessage = "The entry framework exists, but the build manifest does not contain \(target.entry).so or is incomplete."
         } else {
