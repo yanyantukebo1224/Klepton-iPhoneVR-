@@ -234,12 +234,16 @@ struct KLiOSRootView: View {
         .init(id: "intotheradius", title: "Into the Radius", engine: "Unreal Engine 4", entry: "libUE4", tree: "intotheradius", apk: "intotheradius.apk", obb: "Android/obb/com.CMGames.IntoTheRadius", kind: "ue4"),
         .init(id: "jkxr_ja", title: "Jedi Knight (JKA)", engine: "OpenJK", entry: "libopenjk_ja", tree: "jkxr", apk: "jkxr.apk", obb: "obb", kind: "jkxr"),
         .init(id: "jkxr_jo", title: "Jedi Knight (JO)", engine: "OpenJK", entry: "libopenjk_jo", tree: "jkxr", apk: "jkxr.apk", obb: "obb", kind: "jkxr"),
+        .init(id: "moss", title: "Moss", engine: "Unreal Engine 4", entry: "libUE4", tree: "moss", apk: "moss.apk", obb: "Android/obb/com.polyarc.MossGame", kind: "ue4"),
         .init(id: "cs1", title: "Counter-Strike 1.6", engine: "SDL / Xash", entry: "libxash", tree: "cs1", apk: "cs1.apk", obb: "obb", kind: "sdl2"),
+        .init(id: "doom3quest", title: "Doom 3 Quest", engine: "GLES3JNI", entry: "libdoom3", tree: "doom3quest", apk: "doom3quest.apk", obb: "obb", kind: "gles3jni"),
         .init(id: "steamlink-vr", title: "Steam Link VR", engine: "Qt / OpenXR", entry: "libvrlink_scene", tree: "steamlink-vr", apk: "steamlink-vr.apk", obb: "obb", kind: "steamlink"),
         .init(id: "hl1", title: "Half-Life", engine: "SDL / GLES", entry: "libxash", tree: "hl1", apk: "hl1.apk", obb: "obb", kind: "gles3jni"),
         .init(id: "hl2", title: "Half-Life 2", engine: "SDL", entry: "liblauncher", tree: "hl2", apk: "hl2.apk", obb: "obb", kind: "sdl2"),
         .init(id: "portal", title: "Portal", engine: "SDL", entry: "liblauncher", tree: "portal", apk: "portal.apk", obb: "obb", kind: "sdl2"),
         .init(id: "vicecity", title: "Vice City", engine: "Native OpenXR", entry: "libmiamivr", tree: "vicecity", apk: "vicecity.apk", obb: "obb", kind: "native"),
+        .init(id: "walkabout", title: "Walkabout Mini Golf", engine: "Unity", entry: "libmain", tree: "walkabout", apk: "walkabout.apk", obb: "obb", kind: "unity"),
+        .init(id: "wrath2", title: "Asgard’s Wrath 2", engine: "Unreal Engine 4", entry: "libUE4", tree: "wrath2", apk: "wrath2.apk", obb: "Android/obb/com.Sanzaru.Wrath2", kind: "ue4"),
         .init(id: "vampire", title: "Vampire: The Masquerade", engine: "Unreal Engine 4", entry: "libUE4", tree: "vampire", apk: "vampire.apk", obb: "Android/obb/com.fasttravelgames.lollipop", kind: "ue4"),
         .init(id: "zix", title: "ZIX", engine: "Unity / IL2CPP", entry: "libmain", tree: "zix", apk: "zix.apk", obb: "obb", kind: "unity")
     ]
