@@ -18,6 +18,9 @@ if [[ -z "$SOURCE" && -n "\${KLEPTON_APK:-}" ]]; then
 fi
 
 if [[ -z "$SOURCE" ]]; then
+  rm -rf "$OUT"
+  mkdir -p "$OUT"
+  printf '{\n  "target": "%s",\n  "platform": "ios",\n  "minimumOS": "17.0",\n  "libraries": []\n}\n' "${KLEPTON_TARGET:-beatsaber}" > "$OUT/GuestRuntimeManifest.json"
   echo "[ios-guest] no KLEPTON_APK or KLEPTON_GUEST_DIR supplied; app will build without a guest payload"
   exit 0
 fi
