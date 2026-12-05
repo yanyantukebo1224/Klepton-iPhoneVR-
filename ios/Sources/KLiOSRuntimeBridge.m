@@ -108,3 +108,11 @@ void KLiOSRuntimeStopMetal(void) {
     kl_viewmtl_stop();
 #endif
 }
+
+
+void KLiOSRuntimeStopGuest(void) {
+#if KL_ENABLE_RUNTIME
+    kl_app_guest_stop();
+    kl_viewmtl_stop();
+#endif
+}
