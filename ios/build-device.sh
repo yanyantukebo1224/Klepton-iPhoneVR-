@@ -26,10 +26,33 @@ if [ ! -d "$PWD/build/SDL3.xcframework" ]; then
   bash "$PWD/build-sdl3.sh"
 fi
 
-# Build and embed the actual iOS guest runtime (including kl_app bundle boot).
+# Build the iOS host runtime and, when supplied, translate every arm64 guest
+# library into an iOS 17 Mach-O framework. Raw Android ELF files are never
+# copied into the executable bundle.
 bash "$PWD/build-runtime.sh"
+bash "$PWD/build-guest.sh"
 
-xcodegen generate --spec project.yml
+# XcodeGen needs explicit framework embed phases so Xcode signs each translated
+# guest image as nested code before signing the containing app.
+PROJECT_SPEC="$PWD/project.generated.yml"
+python3 - "$PROJECT_SPEC" <<'PY'
+from pathlib import Path
+import sys
+
+spec = Path("project.yml").read_text()
+frameworks = sorted(Path("build/GuestFrameworks").glob("*.framework"))
+anchor = "      - framework: build/KleptonRuntime.framework\n        embed: true\n"
+if anchor not in spec:
+    raise SystemExit("project.yml is missing the KleptonRuntime framework dependency")
+extra = "".join(
+    f"      - framework: build/GuestFrameworks/{fw.name}\n        embed: true\n"
+    for fw in frameworks
+)
+Path(sys.argv[1]).write_text(spec.replace(anchor, anchor + extra))
+print(f"[ios-build] embedding {len(frameworks)} translated guest frameworks")
+PY
+trap 'rm -f "$PROJECT_SPEC"' EXIT
+xcodegen generate --spec "$PROJECT_SPEC"
 xcodebuild -project "$PWD/KleptonIOS.xcodeproj" \
   -scheme "$PRODUCT_NAME" \
   -configuration "$CONFIGURATION" \
