@@ -21,6 +21,17 @@ if ! xcodebuild -version >/dev/null 2>&1; then
   exit 2
 fi
 
+# The app, build scripts and native runtime must agree on every target's
+# APK/tree/entry/OBB metadata. Catch drift before producing an installable IPA.
+python3 -c 'import ast, pathlib; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$ROOT/visionos/targets.py" 2>/dev/null || \
+  python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' "$ROOT/visionos/targets.py"
+python3 "$ROOT/visionos/targets.py" --c-table > "$PWD/build/kl_target_table.generated.h"
+if ! cmp -s "$ROOT/runtime/kl_target_table.h" "$PWD/build/kl_target_table.generated.h"; then
+  echo "Runtime target table is stale; regenerate it with: make targets" >&2
+  diff -u "$ROOT/runtime/kl_target_table.h" "$PWD/build/kl_target_table.generated.h" >&2 || true
+  exit 4
+fi
+
 # Build both SDL3 slices once; the iOS project links the device slice here.
 if [ ! -d "$PWD/build/SDL3.xcframework" ]; then
   bash "$PWD/build-sdl3.sh"
