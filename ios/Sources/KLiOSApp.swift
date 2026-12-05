@@ -636,13 +636,31 @@ struct KLiOSRootView: View {
         var isDirectory: ObjCBool = false
         let hasTranslation = FileManager.default.fileExists(atPath: translated.path)
         let hasELFTree = FileManager.default.fileExists(atPath: elfTree.path, isDirectory: &isDirectory) && isDirectory.boolValue
-        runtimeReady = hasTranslation || hasELFTree
-        if hasTranslation {
-            runtimeMessage = "\(selectedTarget): embedded \(target.entry) translation found."
-        } else if hasELFTree {
-            runtimeMessage = "\(selectedTarget): guest ELF tree found. Verify all DT_NEEDED libraries are present."
+
+        var manifestTarget: String?
+        var manifestHasEntry = false
+        if let manifestURL = Bundle.main.url(forResource: "GuestRuntimeManifest", withExtension: "json"),
+           let data = try? Data(contentsOf: manifestURL),
+           let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            manifestTarget = manifest["target"] as? String
+            let libraries = manifest["libraries"] as? [[String: Any]] ?? []
+            manifestHasEntry = libraries.contains {
+                ($0["elf"] as? String) == "\(target.entry).so"
+            }
+        }
+
+        let targetMatches = manifestTarget == selectedTarget
+        runtimeReady = hasTranslation && targetMatches && manifestHasEntry
+        if runtimeReady {
+            runtimeMessage = "\(selectedTarget): signed iOS translation and entry library verified."
+        } else if let manifestTarget, !targetMatches {
+            runtimeMessage = "This build contains '\(manifestTarget)' guest libraries, not '\(selectedTarget)'. Rebuild with KLEPTON_TARGET=\(selectedTarget)."
+        } else if hasELFTree && !hasTranslation {
+            runtimeMessage = "Android ELF files were found, but raw ELF is not an iOS executable. Translate and embed the full dependency set at build time."
+        } else if hasTranslation && !manifestHasEntry {
+            runtimeMessage = "The entry framework exists, but the build manifest does not contain \(target.entry).so or is incomplete."
         } else {
-            runtimeMessage = "Missing guest libraries for \(selectedTarget). Build and embed its translated XCFrameworks; importing an APK on-device cannot replace signed bundle code."
+            runtimeMessage = "No matching signed guest payload for \(selectedTarget). Build with KLEPTON_APK or KLEPTON_GUEST_DIR to generate and embed its iOS frameworks."
         }
     }
 
