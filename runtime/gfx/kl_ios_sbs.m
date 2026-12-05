@@ -69,14 +69,44 @@ int kl_ios_sbs_start(void *metal_layer) {
         return 0;
     }
 
+    NSString *shader = @"
+#include <metal_stdlib>
+using namespace metal;
+struct KLSBSUniforms {
+    uint slice;
+    uint flip_y;
+    float4 uv_rect;
+};
+struct KLSBSOut {
+    float4 position [[position]];
+    float2 uv;
+};
+vertex KLSBSOut kl_sbs_vertex(uint id [[vertex_id]]) {
+    constexpr float2 p[3] = {
+        float2(-1.0, -1.0), float2(3.0, -1.0), float2(-1.0, 3.0)
+    };
+    KLSBSOut out;
+    out.position = float4(p[id], 0.0, 1.0);
+    out.uv = p[id] * 0.5 + 0.5;
+    return out;
+}
+fragment float4 kl_sbs_fragment(KLSBSOut in [[stage_in]],
+                                texture2d_array<float> source [[texture(0)]],
+                                sampler smp [[sampler(0)]],
+                                constant KLSBSUniforms &u [[buffer(0)]]) {
+    float2 uv = in.uv;
+    if (u.flip_y != 0) uv.y = 1.0 - uv.y;
+    uv = u.uv_rect.xy + uv * u.uv_rect.zw;
+    return source.sample(smp, uv, u.slice);
+}
+";
+
     NSError *error = nil;
-    id<MTLLibrary> library = [g_dev newLibraryWithSource:
-        [NSString stringWithUTF8String:kl_reproject_blit_msl()]
-                                               options:nil error:&error];
-    id<MTLFunction> vertex = [library newFunctionWithName:@"kl_blit_v"];
-    id<MTLFunction> fragment = [library newFunctionWithName:@"kl_blit_f"];
+    id<MTLLibrary> library = [g_dev newLibraryWithSource:shader options:nil error:&error];
+    id<MTLFunction> vertex = [library newFunctionWithName:@"kl_sbs_vertex"];
+    id<MTLFunction> fragment = [library newFunctionWithName:@"kl_sbs_fragment"];
     if (!vertex || !fragment) {
-        fprintf(stderr, "  [ios-sbs] blit shader compile failed: %s\n",
+        fprintf(stderr, "  [ios-sbs] stereo shader compile failed: %s\\n",
                 error.localizedDescription.UTF8String ?: "unknown error");
         g_queue = nil; g_event = nil; g_dev = nil;
         return 0;
@@ -163,11 +193,30 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
         id<MTLTexture> sample = eye_array_view(source, eye);
         if (!sample) continue;
 
-        // Each eye owns exactly half the drawable. Fit, never stretch: the
-        // phone's landscape aspect is not the guest's per-eye render aspect.
+        // The guest may render each eye into a different sub-rectangle of a
+        // shared symmetric-projection texture. Crop only when the frame record
+        // says which allocation those pixel coordinates belong to.
         double source_w = (double)source.width;
         double source_h = (double)source.height;
+        float uv_rect[4] = { 0.f, 0.f, 1.f, 1.f };
+        kl_ovrp_render_pose rendered;
+        if (kl_ovrp_stage_render_pose(stage, &rendered)) {
+            const int *vp = rendered.viewport[eye];
+            if (vp[2] > 0 && vp[3] > 0 &&
+                rendered.viewport_of[0] == (int)source.width &&
+                rendered.viewport_of[1] == (int)source.height) {
+                uv_rect[0] = (float)vp[0] / (float)source.width;
+                uv_rect[1] = (float)vp[1] / (float)source.height;
+                uv_rect[2] = (float)vp[2] / (float)source.width;
+                uv_rect[3] = (float)vp[3] / (float)source.height;
+                source_w = vp[2];
+                source_h = vp[3];
+            }
+        }
         if (source_w <= 0 || source_h <= 0) continue;
+
+        // Each eye owns exactly half the drawable. Fit, never stretch: the
+        // phone's landscape aspect is not the guest's per-eye render aspect.
         double scale = fmin(half_width / source_w, (double)pixel_height / source_h);
         double draw_w = source_w * scale;
         double draw_h = source_h * scale;
@@ -176,9 +225,14 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
 
         MTLViewport viewport = { x, y, draw_w, draw_h, 0.0, 1.0 };
         [encoder setViewport:viewport];
-        kl_blit_uniforms uniforms = {
+        struct {
+            uint32_t slice;
+            uint32_t flip_y;
+            float uv_rect[4];
+        } uniforms = {
             (uint32_t)slice,
-            (uint32_t)(kl_glfb_eye_mtl_origin_top_left(eye, stage) ? 1 : 0)
+            (uint32_t)(kl_glfb_eye_mtl_origin_top_left(eye, stage) ? 1 : 0),
+            { uv_rect[0], uv_rect[1], uv_rect[2], uv_rect[3] }
         };
         [encoder setFragmentTexture:sample atIndex:0];
         [encoder setFragmentBytes:&uniforms length:sizeof uniforms atIndex:0];
