@@ -968,7 +968,7 @@ xros-sim: build/xrsim/libklepton.dylib
 # guest runtime and the kl_app bundle entry point.
 IOS_SDK := $(shell xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
 IOS_CFLAGS := -g -O1 -Wall -Wextra -Wno-unused-parameter -target arm64-apple-ios16.0 -isysroot $(IOS_SDK) $(MVK_INC) $(RUNTIME_INC)
-IOS_RUNTIME := $(RUNTIME_SHIP) visionos/Sources/kl_app.c
+IOS_RUNTIME := $(RUNTIME_SHIP) visionos/Sources/kl_app.c runtime/gfx/kl_ios_sbs.m
 
 .PHONY: ios-device
 ios-device: build/ios/libklepton.dylib
