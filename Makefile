@@ -980,7 +980,7 @@ build/ios/libklepton.a: $(IOS_RUNTIME) $(RUNTIME_ALL_HDRS) visionos/Sources/kl_a
 	@rm -f $@ build/ios/obj/*.o
 	@set -e; for s in $(IOS_RUNTIME); do \
 	  o=build/ios/obj/$$(basename $$s | sed 's/\.[cSm]$$/.o/'); \
-	  $(CC) $(IOS_CFLAGS) -c $s -o $o; \
+	  $(CC) $(IOS_CFLAGS) -c $$s -o $$o; \
 	done
 	@ar rcs $@ build/ios/obj/*.o
 
