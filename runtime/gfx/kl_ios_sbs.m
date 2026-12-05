@@ -13,7 +13,6 @@
 #include "kl_ios_sbs.h"
 #include "kl_glfb.h"
 #include "kl_ovrp.h"
-#include "kl_reproject.h"
 #include "kl_vulkan.h"
 
 static id<MTLDevice> g_dev;
@@ -69,40 +68,21 @@ int kl_ios_sbs_start(void *metal_layer) {
         return 0;
     }
 
-    NSString *shader = @"
-#include <metal_stdlib>
-using namespace metal;
-struct KLSBSUniforms {
-    uint slice;
-    uint flip_y;
-    float4 uv_rect;
-};
-struct KLSBSOut {
-    float4 position [[position]];
-    float2 uv;
-};
-vertex KLSBSOut kl_sbs_vertex(uint id [[vertex_id]]) {
-    constexpr float2 p[3] = {
-        float2(-1.0, -1.0), float2(3.0, -1.0), float2(-1.0, 3.0)
-    };
-    KLSBSOut out;
-    out.position = float4(p[id], 0.0, 1.0);
-    out.uv = p[id] * 0.5 + 0.5;
-    return out;
-}
-fragment float4 kl_sbs_fragment(KLSBSOut in [[stage_in]],
-                                texture2d_array<float> source [[texture(0)]],
-                                sampler smp [[sampler(0)]],
-                                constant KLSBSUniforms &u [[buffer(0)]]) {
-    float2 uv = in.uv;
-    if (u.flip_y != 0) uv.y = 1.0 - uv.y;
-    uv = u.uv_rect.xy + uv * u.uv_rect.zw;
-    return source.sample(smp, uv, u.slice);
-}
-";
-
+    static const char *shader_source =
+        "#include <metal_stdlib>\n"
+        "using namespace metal;\n"
+        "struct KLSBSUniforms { uint slice; uint flip_y; packed_float4 uv_rect; };\n"
+        "struct KLSBSOut { float4 position [[position]]; float2 uv; };\n"
+        "vertex KLSBSOut kl_sbs_vertex(uint id [[vertex_id]]) {\n"
+        "  constexpr float2 p[3] = { float2(-1.0,-1.0), float2(3.0,-1.0), float2(-1.0,3.0) };\n"
+        "  KLSBSOut o; o.position = float4(p[id],0.0,1.0); o.uv = p[id]*0.5+0.5; return o;\n"
+        "}\n"
+        "fragment float4 kl_sbs_fragment(KLSBSOut in [[stage_in]], texture2d_array<float> source [[texture(0)]], sampler smp [[sampler(0)]], constant KLSBSUniforms &u [[buffer(0)]]) {\n"
+        "  float2 uv = in.uv; if (u.flip_y != 0) uv.y = 1.0 - uv.y;\n"
+        "  uv = u.uv_rect.xy + uv * u.uv_rect.zw; return source.sample(smp, uv, u.slice);\n"
+        "}\n";
     NSError *error = nil;
-    id<MTLLibrary> library = [g_dev newLibraryWithSource:shader options:nil error:&error];
+    id<MTLLibrary> library = [g_dev newLibraryWithSource:[NSString stringWithUTF8String:shader_source] options:nil error:&error];
     id<MTLFunction> vertex = [library newFunctionWithName:@"kl_sbs_vertex"];
     id<MTLFunction> fragment = [library newFunctionWithName:@"kl_sbs_fragment"];
     if (!vertex || !fragment) {
