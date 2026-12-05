@@ -127,7 +127,7 @@ final class KLiOSControllerHub: ObservableObject {
         if let motion = controller.motion {
             if motion.sensorsRequireManualActivation { motion.sensorsActive = true }
             if motion.hasAttitude {
-                let q = motion.attitude.quaternion
+                let q = motion.attitude
                 state.orientation = simd_quatf(ix: Float(q.x), iy: Float(q.y),
                                                 iz: Float(q.z), r: Float(q.w))
                 state.hasIMU = true
