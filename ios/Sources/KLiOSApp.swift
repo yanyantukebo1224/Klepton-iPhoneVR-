@@ -8,112 +8,199 @@ import ZIPFoundation
 struct KleptonIOSApp: App {
     var body: some Scene {
         WindowGroup {
-            KLiOSRootView().preferredColorScheme(.dark)
+            KLiOSRootView()
+                .preferredColorScheme(.dark)
         }
     }
 }
 
+// MARK: - Imported package library
+
+private struct KLiOSLibraryItem: Codable, Identifiable {
+    var id: String
+    var title: String
+    var fileName: String
+    var kind: String
+    var detail: String
+    var folderName: String
+    var importedAt: Date
+}
+
+@MainActor
+private final class KLiOSLibrary: ObservableObject {
+    @Published private(set) var items: [KLiOSLibraryItem] = []
+    private let fm = FileManager.default
+
+    private var documents: URL {
+        fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+    private var libraryRoot: URL {
+        documents.appendingPathComponent("KleptonLibrary", isDirectory: true)
+    }
+    private var indexURL: URL {
+        libraryRoot.appendingPathComponent("library.json")
+    }
+
+    init() {
+        try? fm.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: indexURL),
+           let decoded = try? JSONDecoder().decode([KLiOSLibraryItem].self, from: data) {
+            items = decoded.sorted { $0.importedAt > $1.importedAt }
+        }
+    }
+
+    func importFiles(_ urls: [URL]) {
+        for source in urls {
+            let accessed = source.startAccessingSecurityScopedResource()
+            defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+            let ext = source.pathExtension.lowercased()
+            guard ["apk", "obb", "zip"].contains(ext) else { continue }
+
+            let id = UUID().uuidString
+            let folderName = id
+            let folder = libraryRoot.appendingPathComponent(folderName, isDirectory: true)
+            do {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                let stored = folder.appendingPathComponent(source.lastPathComponent)
+                try fm.copyItem(at: source, to: stored)
+
+                var extracted = 0
+                if ext == "apk" || ext == "zip",
+                   let archive = Archive(url: stored, accessMode: .read) {
+                    let payload = folder.appendingPathComponent("payload", isDirectory: true)
+                    try fm.createDirectory(at: payload, withIntermediateDirectories: true)
+                    for entry in archive {
+                        let normalized = entry.path
+                        let parts = normalized.split(separator: "/", omittingEmptySubsequences: true)
+                        guard !parts.isEmpty, !parts.contains(".."),
+                              !normalized.hasPrefix("/") else { continue }
+                        let isAPKPayload = ext == "apk"
+                            ? (normalized.hasPrefix("assets/") || normalized.hasPrefix("lib/arm64-v8a/"))
+                            : true
+                        guard isAPKPayload else { continue }
+                        let destination = payload.appendingPathComponent(normalized).standardizedFileURL
+                        let root = payload.standardizedFileURL.path + "/"
+                        guard destination.path.hasPrefix(root) else { continue }
+                        if entry.type == .directory {
+                            try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+                        } else if entry.type == .file {
+                            try fm.createDirectory(at: destination.deletingLastPathComponent(),
+                                                   withIntermediateDirectories: true)
+                            _ = try archive.extract(entry, to: destination, skipCRC32: false)
+                            extracted += 1
+                        }
+                    }
+                } else if ext == "obb" {
+                    let obb = folder.appendingPathComponent("obb", isDirectory: true)
+                    try fm.createDirectory(at: obb, withIntermediateDirectories: true)
+                    try fm.copyItem(at: stored, to: obb.appendingPathComponent(source.lastPathComponent))
+                }
+
+                let lower = source.lastPathComponent.lowercased()
+                let isQuestCraft = lower.contains("questcraft") || lower.contains("qcxr") ||
+                                   lower.contains("pojlib")
+                let kind = ext.uppercased()
+                let detail: String
+                if isQuestCraft {
+                    detail = "QuestCraft Android launcher detected. Stored safely; iOS Java/JNI port is not yet integrated."
+                } else if ext == "apk" {
+                    detail = "APK imported. Assets and arm64-v8a libraries indexed as data; a matching signed iOS translation is still required."
+                } else if ext == "obb" {
+                    detail = "OBB data imported. It is not executable code."
+                } else {
+                    detail = "Archive imported. Assign it to a compatible game profile before launch."
+                }
+                let item = KLiOSLibraryItem(
+                    id: id,
+                    title: source.deletingPathExtension().lastPathComponent,
+                    fileName: source.lastPathComponent,
+                    kind: kind,
+                    detail: "\(detail) Extracted files: \(extracted)",
+                    folderName: folderName,
+                    importedAt: Date()
+                )
+                items.insert(item, at: 0)
+                persist()
+            } catch {
+                try? fm.removeItem(at: folder)
+            }
+        }
+    }
+
+    func remove(at offsets: IndexSet) {
+        let removed = offsets.map { items[$0] }
+        for item in removed {
+            try? fm.removeItem(at: libraryRoot.appendingPathComponent(item.folderName))
+        }
+        items.remove(atOffsets: offsets)
+        persist()
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        try? data.write(to: indexURL, options: .atomic)
+    }
+}
+
+// MARK: - App shell
+
 struct KLiOSRootView: View {
     @StateObject private var tracking = KLiOSTracking()
     @StateObject private var controllers = KLiOSControllerHub()
+    @StateObject private var library = KLiOSLibrary()
+    @AppStorage("klepton.runtime.target") private var selectedTarget = "beatsaber"
+    @State private var selectedTab = 0
+    @State private var showImporter = false
+    @State private var runtimeMessage = "Runtime files have not been checked"
+    @State private var runtimeReady = false
     @State private var simulator = false
     @State private var yaw = 0.0
     @State private var pitch = 0.0
     @State private var handX = 0.0
     @State private var handY = 0.0
     @State private var handDepth = 0.55
-    @State private var runtimeMessage = "Runtime is ready to configure"
-    @State private var showPackageImporter = false
-    @State private var packageMessage = "No Beat Saber APK imported"
+
+    private let targets: [(id: String, title: String, engine: String, entry: String)] = [
+        ("beatsaber", "Beat Saber", "Unity / IL2CPP", "libmain"),
+        ("bonelab", "BONELAB", "Unity / IL2CPP", "libmain"),
+        ("vrchat", "VRChat", "Unity / IL2CPP", "libmain"),
+        ("openbrush", "Open Brush", "Unity / OpenXR", "libmain"),
+        ("superhot", "SUPERHOT VR", "Unity", "libmain"),
+        ("re4", "Resident Evil 4 VR", "Unreal Engine 4", "libUE4"),
+        ("redmatter2", "Red Matter 2", "Unreal Engine 4", "libUE4"),
+        ("intotheradius", "Into the Radius", "Unreal Engine 4", "libUE4"),
+        ("jkxr_ja", "Jedi Knight / OpenJK", "OpenJK", "libopenjk_ja"),
+        ("hl1", "Half-Life", "SDL / GLES", "libxash"),
+        ("hl2", "Half-Life 2", "SDL", "liblauncher"),
+        ("portal", "Portal", "SDL", "liblauncher"),
+        ("vicecity", "Vice City", "Native OpenXR", "libmiamivr")
+    ]
 
     var body: some View {
-        ScrollView {
-        VStack(spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Klepton iOS").font(.title2.bold())
-                    Text(tracking.status).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Label(simulator ? "SIMULATOR" : "SENSORS",
-                      systemImage: simulator ? "slider.horizontal.3" : "sensor")
-                    .font(.caption.bold()).padding(8)
-                    .background(.white.opacity(0.08), in: Capsule())
-            }
-
-            KLiOSMetalPreview()
-                .frame(maxWidth: .infinity)
-                .frame(height: 260)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(alignment: .bottom) {
-                    Text("SBS TEST PATTERN — guest eye textures not connected")
-                        .font(.caption2.monospaced()).padding(7)
-                        .background(.black.opacity(0.65), in: Capsule()).padding(10)
-                }
-
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Tracking").font(.headline)
-                    Text("Head: \(tracking.trackingAvailable ? "6DoF active" : "simulated / unavailable")")
-                    Text("Left hand: \(handSummary(0))")
-                    Text("Right hand: \(handSummary(1))")
-                    Toggle("Finger recognition", isOn: $tracking.handRecognitionEnabled)
-                    Text("Vision depth is estimated; no Scene Depth dependency")
-                        .font(.caption2).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Controllers").font(.headline)
-                    ForEach(0..<2, id: \.self) { hand in
-                        let state = controllers.states[hand]
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(hand == 0 ? "LEFT" : "RIGHT").font(.caption.bold())
-                            Text(state.isConnected ? state.vendorName : "Not connected")
-                            Text(state.hasIMU ? "IMU: yes" : "IMU: no — buttons/stick remain active")
-                                .font(.caption2).foregroundStyle(.secondary)
-                            Text(state.poseSource).font(.caption2).foregroundStyle(.secondary)
-                        }
-                    }
-                    Toggle("Controller simulator", isOn: Binding(
-                        get: { controllers.simulationEnabled },
-                        set: { controllers.setSimulation($0) }))
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.font(.caption)
-
-            if simulator { simulatorPanel }
-
-            HStack {
-                Button("Import Beat Saber APK") { showPackageImporter = true }
-                    .buttonStyle(.bordered)
-                Toggle("Simulation controls", isOn: $simulator)
-                    .onChange(of: simulator) { enabled in
-                        tracking.setSimulationEnabled(enabled)
-                        controllers.setSimulation(enabled)
-                        updateSimulation()
-                    }
-                Spacer()
-                Button("Boot C runtime") {
-                    let resources = Bundle.main.bundlePath
-                    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
-                    let result = KLiOSRuntimeBoot(resources, docs)
-                    if result == 0 {
-                        runtimeMessage = "Guest thread started (state: \(KLiOSRuntimeGuestState()))"
-                        KLiOSSBSRenderer.current?.enableRuntimeCompositor()
-                    } else {
-                        runtimeMessage = KLiOSRuntimeStatus().map { String(cString: $0) } ?? "runtime unavailable"
-                    }
-                }.buttonStyle(.borderedProminent)
-            }
-            Text(packageMessage).font(.caption2).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(runtimeMessage).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        TabView(selection: $selectedTab) {
+            NavigationStack { homePage }
+                .tabItem { Label("Home", systemImage: "sparkles") }
+                .tag(0)
+            NavigationStack { libraryPage }
+                .tabItem { Label("Library", systemImage: "square.grid.2x2.fill") }
+                .tag(1)
+            NavigationStack { trackingPage }
+                .tabItem { Label("Tracking", systemImage: "viewfinder") }
+                .tag(2)
+            NavigationStack { settingsPage }
+                .tabItem { Label("System", systemImage: "gearshape.fill") }
+                .tag(3)
         }
-        .padding(14)
-        }
-        .background(Color.black)
-        .fileImporter(isPresented: $showPackageImporter, allowedContentTypes: [UTType(filenameExtension: "apk") ?? .data], allowsMultipleSelection: false) { result in
-            importBeatSaberAPK(result)
+        .tint(Color(red: 0.48, green: 0.76, blue: 1.0))
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls): library.importFiles(urls)
+            case .failure(let error): runtimeMessage = "Import failed: \(error.localizedDescription)"
+            }
         }
         .onAppear {
             #if targetEnvironment(simulator)
@@ -131,6 +218,7 @@ struct KLiOSRootView: View {
                 tracking.start()
             }
             #endif
+            checkRuntime()
             routeInputs()
         }
         .onReceive(tracking.$hands) { _ in routeInputs() }
@@ -142,124 +230,438 @@ struct KLiOSRootView: View {
         .onChange(of: handDepth) { _ in updateSimulation() }
     }
 
-
-    /// Import an APK as a user-selected ZIP package. Keep the original APK for
-    /// Android package queries and extract only its assets/ payload into the
-    /// path expected by kl_app_configure. Native guest code is never loaded
-    /// from Documents; translated Mach-O frameworks must be embedded at build time.
-    private func importBeatSaberAPK(_ result: Result<[URL], Error>) {
-        switch result {
-        case .failure(let error):
-            packageMessage = "Import failed: \(error.localizedDescription)"
-        case .success(let urls):
-            guard let source = urls.first else {
-                packageMessage = "No package selected"
-                return
-            }
-            let accessed = source.startAccessingSecurityScopedResource()
-            defer { if accessed { source.stopAccessingSecurityScopedResource() } }
-            let fm = FileManager.default
-            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let staging = docs.appendingPathComponent("beatsaber-import", isDirectory: true)
-            let stagingAPK = staging.appendingPathComponent("beatsaber.apk")
-            let stagingAssets = staging.appendingPathComponent("assets", isDirectory: true)
-            do {
-                if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
-                try fm.createDirectory(at: stagingAssets, withIntermediateDirectories: true)
-                try fm.copyItem(at: source, to: stagingAPK)
-                guard let archive = Archive(url: stagingAPK, accessMode: .read) else {
-                    throw NSError(domain: "KleptonImport", code: 1,
-                                  userInfo: [NSLocalizedDescriptionKey: "The selected file is not a readable APK/ZIP archive."])
+    private var homePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                header
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: 28)
+                        .fill(LinearGradient(
+                            colors: [Color(red: 0.12, green: 0.25, blue: 0.43),
+                                     Color(red: 0.20, green: 0.12, blue: 0.34),
+                                     Color(red: 0.05, green: 0.08, blue: 0.15)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        ))
+                    Circle().fill(.white.opacity(0.07)).frame(width: 190).blur(radius: 2)
+                        .offset(x: 210, y: -55)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("IPHONE VR PLATFORM", systemImage: "visionpro")
+                            .font(.caption.weight(.bold)).tracking(1.6)
+                            .foregroundStyle(.cyan)
+                        Text("Your games.\nA new perspective.")
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Klepton brings native XR runtime experiments, optical tracking and controller input together.")
+                            .font(.subheadline).foregroundStyle(.white.opacity(0.76))
+                        HStack(spacing: 8) {
+                            Image(systemName: "cube.transparent")
+                            Text("\(library.items.count) imported packages")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(.white.opacity(0.12), in: Capsule())
+                    }
+                    .padding(22)
                 }
-                var extracted = 0
-                for entry in archive {
-                    let parts = entry.path.split(separator: "/", omittingEmptySubsequences: true)
-                    guard parts.first == "assets", !parts.contains("..") else { continue }
-                    let relative = parts.dropFirst().joined(separator: "/")
-                    if relative.isEmpty { continue }
-                    let destination = stagingAssets.appendingPathComponent(
-                        relative, isDirectory: entry.type == .directory
-                    ).standardizedFileURL
-                    let rootPath = stagingAssets.standardizedFileURL.path + "/"
-                    guard destination.path.hasPrefix(rootPath) else { continue }
-                    if entry.type == .directory {
-                        try fm.createDirectory(at: destination, withIntermediateDirectories: true)
-                    } else if entry.type == .file {
-                        try fm.createDirectory(at: destination.deletingLastPathComponent(),
-                                               withIntermediateDirectories: true)
-                        try archive.extract(entry, to: destination, skipCRC32: false)
-                        extracted += 1
+                .frame(minHeight: 225)
+
+                sectionTitle("Runtime status", subtitle: "Check the embedded guest before launching")
+                HStack(spacing: 12) {
+                    Image(systemName: runtimeReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.title2)
+                        .foregroundStyle(runtimeReady ? .green : .orange)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(runtimeReady ? "Guest runtime available" : "Guest runtime not provisioned")
+                            .font(.headline)
+                        Text(runtimeMessage)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(3)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+                HStack(spacing: 10) {
+                    Button { checkRuntime() } label: {
+                        Label("Check again", systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(KLiOSSecondaryButton())
+                    Button { bootRuntime() } label: {
+                        Label("Start runtime", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(KLiOSPrimaryButton())
+                    .disabled(!runtimeReady)
+                }
+
+                sectionTitle("Continue building", subtitle: "QuestCraft is being ported as a separate Java/JNI target")
+                HStack(spacing: 14) {
+                    Image(systemName: "gamecontroller.fill")
+                        .font(.title).foregroundStyle(.cyan)
+                        .frame(width: 54, height: 54)
+                        .background(.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("QuestCraft for iPhone").font(.headline)
+                        Text("Android APK import is only data intake. The iOS Java runtime, Pojlib host and LWJGL bridge are still required.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                guard extracted > 0 else {
-                    throw NSError(domain: "KleptonImport", code: 2,
-                                  userInfo: [NSLocalizedDescriptionKey: "No assets/ files were found in this APK."])
+                .padding(15)
+                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                sectionTitle("Quick access", subtitle: "Your platform at a glance")
+                HStack(spacing: 10) {
+                    metricCard("Head tracking", value: tracking.trackingAvailable ? "6DoF" : "Standby", icon: "gyroscope")
+                    metricCard("Controllers", value: "\(controllers.states.filter { $0.isConnected }.count) connected", icon: "gamecontroller")
                 }
-                let finalAssets = docs.appendingPathComponent("beatsaber/assets", isDirectory: true)
-                let finalDirectory = finalAssets.deletingLastPathComponent()
-                try fm.createDirectory(at: finalDirectory, withIntermediateDirectories: true)
-                if fm.fileExists(atPath: finalDirectory.path) {
-                    let oldAssets = finalDirectory.appendingPathComponent("assets", isDirectory: true)
-                    if fm.fileExists(atPath: oldAssets.path) { try fm.removeItem(at: oldAssets) }
+                Button { selectedTab = 1; showImporter = true } label: {
+                    Label("Import a game package", systemImage: "plus.app.fill")
+                        .frame(maxWidth: .infinity)
                 }
-                try fm.copyItem(at: stagingAssets, to: finalAssets)
-                let finalAPK = docs.appendingPathComponent("beatsaber.apk")
-                if fm.fileExists(atPath: finalAPK.path) { try fm.removeItem(at: finalAPK) }
-                try fm.copyItem(at: stagingAPK, to: finalAPK)
-                try? fm.removeItem(at: staging)
-                packageMessage = "APK imported: \(source.lastPathComponent) — extracted \(extracted) assets files. Import OBB separately if this game build requires one."
-            } catch {
-                try? fm.removeItem(at: staging)
-                packageMessage = "Import failed: \(error.localizedDescription)"
+                .buttonStyle(KLiOSPrimaryButton())
             }
+            .padding(18)
+        }
+        .background(KLiOSBackground())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var libraryPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Game Library").font(.largeTitle.bold())
+                        Text("APK · OBB · ZIP packages").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button { showImporter = true } label: {
+                        Image(systemName: "plus").font(.headline)
+                            .frame(width: 44, height: 44)
+                            .background(.white.opacity(0.1), in: Circle())
+                    }
+                    .accessibilityLabel("Import packages")
+                }
+                if library.items.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "square.stack.3d.up")
+                            .font(.system(size: 42)).foregroundStyle(.cyan)
+                        Text("Your library is empty").font(.title3.bold())
+                        Text("Import APK, OBB or ZIP files. Packages are stored separately; importing an APK does not automatically make its Android code runnable on iOS.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button { showImporter = true } label: {
+                            Label("Import files", systemImage: "plus")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(KLiOSPrimaryButton())
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22))
+                } else {
+                    ForEach(library.items) { item in
+                        packageCard(item)
+                    }
+                    .onDelete(perform: library.remove)
+                }
+                Text("Supported runtime profiles")
+                    .font(.headline).padding(.top, 8)
+                ForEach(targets, id: \.id) { target in
+                    HStack(spacing: 12) {
+                        Image(systemName: "cube.fill").foregroundStyle(.cyan)
+                            .frame(width: 36, height: 36)
+                            .background(.cyan.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(target.title).font(.subheadline.weight(.semibold))
+                            Text(target.engine).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(target.id == selectedTarget ? "Selected" : "Profile")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(target.id == selectedTarget ? .cyan : .secondary)
+                    }
+                    .padding(12)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedTarget = target.id; checkRuntime() }
+                }
+            }
+            .padding(18)
+        }
+        .background(KLiOSBackground())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var trackingPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Tracking & Input").font(.largeTitle.bold())
+                Text("Optical tracking and physical controllers stay independent input sources.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                KLiOSMetalPreview()
+                    .frame(height: 170)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay(alignment: .bottomLeading) {
+                        Text("STEREO PREVIEW · runtime eye textures pending")
+                            .font(.caption2.monospaced())
+                            .padding(10)
+                    }
+                HStack(spacing: 10) {
+                    metricCard("Head pose", value: tracking.trackingAvailable ? "Tracking" : "Unavailable", icon: "gyroscope")
+                    metricCard("Vision hands", value: "\(tracking.hands.filter { $0.isTracked }.count) / 2", icon: "hand.raised")
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Optical hand tracking").font(.headline)
+                    Toggle("Finger / hand recognition", isOn: $tracking.handRecognitionEnabled)
+                    ForEach(0..<2, id: \.self) { hand in
+                        HStack {
+                            Text(hand == 0 ? "Left hand" : "Right hand")
+                            Spacer()
+                            Text(handSummary(hand)).foregroundStyle(.secondary)
+                        }
+                        .font(.subheadline)
+                    }
+                    Text("Vision estimates hand depth from apparent palm size. It is not a hardware depth sensor.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Game controllers").font(.headline)
+                    ForEach(0..<2, id: \.self) { hand in
+                        let state = controllers.states[hand]
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(hand == 0 ? "LEFT" : "RIGHT").font(.caption.bold())
+                                Spacer()
+                                Text(state.isConnected ? "Connected" : "Not connected")
+                                    .font(.caption).foregroundStyle(state.isConnected ? .green : .secondary)
+                            }
+                            Text(state.isConnected ? state.vendorName : "Connect a controller or Joy-Con")
+                                .font(.subheadline)
+                            Text(state.poseSource).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .padding(10)
+                        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    Toggle("Controller simulator", isOn: Binding(
+                        get: { controllers.simulationEnabled },
+                        set: { controllers.setSimulation($0) }
+                    ))
+                }
+                .padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                Toggle("Enable simulated tracking controls", isOn: $simulator)
+                    .onChange(of: simulator) { enabled in
+                        tracking.setSimulationEnabled(enabled)
+                        controllers.setSimulation(enabled)
+                        updateSimulation()
+                    }
+                if simulator { simulatorPanel }
+            }
+            .padding(18)
+        }
+        .background(KLiOSBackground())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var settingsPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("System").font(.largeTitle.bold())
+                Text("Runtime configuration and diagnostics").font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Guest profile").font(.headline)
+                    Picker("Guest profile", selection: $selectedTarget) {
+                        ForEach(targets, id: \.id) { target in
+                            Text(target.title).tag(target.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    Text("The selected profile must have its matching translated guest framework embedded in this app build.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Guest bundle check", systemImage: "shippingbox")
+                        .font(.headline)
+                    Text(runtimeMessage)
+                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Button { checkRuntime() } label: {
+                        Label("Run diagnostics", systemImage: "stethoscope")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(KLiOSSecondaryButton())
+                    Button { bootRuntime() } label: {
+                        Label("Boot selected runtime", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(KLiOSPrimaryButton())
+                    .disabled(!runtimeReady)
+                }
+                .padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("About compatibility").font(.headline)
+                    Text("APK files contain Android-specific code. Klepton cannot execute arbitrary APKs directly on iOS. A compatible target needs a matching arm64 guest translation, embedded and signed in the app bundle, plus the correct engine bridge.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("QuestCraft is a separate Java Edition port: its Android launcher, JVM, Pojlib services and LWJGL native layer need iOS replacements. The QCXR APK is currently stored as an imported package, not treated as an iOS executable.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+            }
+            .padding(18)
+        }
+        .background(KLiOSBackground())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("KLEPTON").font(.caption.weight(.black)).tracking(2.8).foregroundStyle(.cyan)
+                Text("Welcome back").font(.largeTitle.bold())
+            }
+            Spacer()
+            Image(systemName: "visionpro")
+                .font(.title2.weight(.medium))
+                .frame(width: 48, height: 48)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 15))
         }
     }
 
-    private var simulatorPanel: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text("Simulator input").font(.headline)
-                Spacer()
-                Text("No sensor / IMU required").font(.caption2).foregroundStyle(.secondary)
+    private func packageCard(_ item: KLiOSLibraryItem) -> some View {
+        HStack(alignment: .top, spacing: 13) {
+            Image(systemName: item.kind == "APK" ? "app.badge" : (item.kind == "OBB" ? "externaldrive.fill" : "doc.zipper"))
+                .font(.title2).foregroundStyle(.cyan)
+                .frame(width: 48, height: 48)
+                .background(.cyan.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(item.title).font(.headline).lineLimit(1)
+                    Spacer()
+                    Text(item.kind).font(.caption2.bold()).foregroundStyle(.cyan)
+                }
+                Text(item.fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.detail).font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .padding(14)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+        .contextMenu {
+            Button(role: .destructive) {
+                if let index = library.items.firstIndex(where: { $0.id == item.id }) {
+                    library.remove(at: IndexSet(integer: index))
+                }
+            } label: { Label("Remove package", systemImage: "trash") }
+        }
+    }
+
+    private func sectionTitle(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.title3.bold())
+            Text(subtitle).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func metricCard(_ title: String, value: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: icon).font(.title3).foregroundStyle(.cyan)
+            Text(value).font(.headline)
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
+    }
+
+    private var simulatorPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Simulation controls").font(.headline)
             slider("Head yaw", value: $yaw, range: -180...180, suffix: "°")
             slider("Head pitch", value: $pitch, range: -80...80, suffix: "°")
             slider("Hand X", value: $handX, range: -0.35...0.35, suffix: "m")
             slider("Hand Y", value: $handY, range: -0.25...0.25, suffix: "m")
-            slider("Hand depth prior", value: $handDepth, range: 0.2...1.2, suffix: "m")
+            slider("Hand depth", value: $handDepth, range: 0.2...1.2, suffix: "m")
             HStack {
                 Button("Left X") { controllers.setSimulationButton(hand: 0, bit: 0x100, pressed: true) }
                 Button("Right A") { controllers.setSimulationButton(hand: 1, bit: 0x1, pressed: true) }
-                Button("Release all") {
+                Button("Release") {
                     controllers.setSimulationButton(hand: 0, bit: 0xffff_ffff, pressed: false)
                     controllers.setSimulationButton(hand: 1, bit: 0xffff_ffff, pressed: false)
                 }
-            }.buttonStyle(.bordered)
+            }
+            .buttonStyle(.bordered)
         }
-        .font(.caption).padding(10)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .padding(15)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func slider(_ title: String, value: Binding<Double>,
                         range: ClosedRange<Double>, suffix: String) -> some View {
         HStack(spacing: 8) {
-            Text(title).frame(width: 112, alignment: .leading)
+            Text(title).frame(width: 88, alignment: .leading)
             Slider(value: value, in: range)
             Text(String(format: "%.2f%@", value.wrappedValue, suffix))
-                .monospacedDigit().frame(width: 62, alignment: .trailing)
+                .monospacedDigit().frame(width: 58, alignment: .trailing)
+        }
+        .font(.caption)
+    }
+
+    private func checkRuntime() {
+        let bundle = Bundle.main.bundleURL
+        let frameworkRoot = bundle.appendingPathComponent("Frameworks", isDirectory: true)
+        let target = targets.first(where: { $0.id == selectedTarget }) ?? targets[0]
+        let translated = frameworkRoot
+            .appendingPathComponent("\(target.entry).framework", isDirectory: true)
+            .appendingPathComponent(target.entry)
+        let elfTree = bundle.appendingPathComponent("guest/lib/arm64-v8a", isDirectory: true)
+        var isDirectory: ObjCBool = false
+        let hasTranslation = FileManager.default.fileExists(atPath: translated.path)
+        let hasELFTree = FileManager.default.fileExists(atPath: elfTree.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        runtimeReady = hasTranslation || hasELFTree
+        if hasTranslation {
+            runtimeMessage = "\(selectedTarget): embedded \(target.entry) translation found."
+        } else if hasELFTree {
+            runtimeMessage = "\(selectedTarget): guest ELF tree found. Verify all DT_NEEDED libraries are present."
+        } else {
+            runtimeMessage = "Missing guest libraries for \(selectedTarget). Build and embed its translated XCFrameworks; importing an APK on-device cannot replace signed bundle code."
+        }
+    }
+
+    private func bootRuntime() {
+        guard runtimeReady else { checkRuntime(); return }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let envFile = docs.appendingPathComponent("klepton-env.txt")
+        do {
+            try "KL_TARGET=\(selectedTarget)\n".write(to: envFile, atomically: true, encoding: .utf8)
+        } catch {
+            runtimeMessage = "Could not write runtime profile: \(error.localizedDescription)"
+            return
+        }
+        let result = KLiOSRuntimeBoot(Bundle.main.bundlePath, docs.path)
+        if result == 0 {
+            runtimeMessage = "Guest thread started. State: \(KLiOSRuntimeGuestState())"
+            KLiOSSBSRenderer.current?.enableRuntimeCompositor()
+        } else {
+            runtimeMessage = KLiOSRuntimeStatus().map { String(cString: $0) } ?? "Runtime boot failed (\(result))"
+            runtimeReady = false
         }
     }
 
     private func updateSimulation() {
         guard simulator else { return }
-        tracking.setSimulatedPose(yawDegrees: Float(yaw), pitchDegrees: Float(pitch),
-                                  handOffset: SIMD2<Float>(Float(handX), Float(handY)),
-                                  depth: Float(handDepth))
+        tracking.setSimulatedPose(
+            yawDegrees: Float(yaw), pitchDegrees: Float(pitch),
+            handOffset: SIMD2<Float>(Float(handX), Float(handY)),
+            depth: Float(handDepth)
+        )
     }
 
-    /// Hand tracking supplies position/skeleton; controller IMU, when present,
-    /// overrides only orientation. Without an IMU, optical palm orientation is
-    /// used. Controller buttons remain an independent stream in either case.
     private func routeInputs() {
         for hand in 0..<2 {
             let optical = tracking.hands[hand].wristPose
@@ -284,6 +686,49 @@ struct KLiOSRootView: View {
     private func handSummary(_ index: Int) -> String {
         let hand = tracking.hands[index]
         return hand.isTracked ? "\(hand.joints.count) joints" : "not detected"
+    }
+}
+
+// MARK: - Visual style
+
+private struct KLiOSBackground: View {
+    var body: some View {
+        LinearGradient(
+            colors: [Color(red: 0.035, green: 0.045, blue: 0.075),
+                     Color(red: 0.065, green: 0.055, blue: 0.11),
+                     Color(red: 0.025, green: 0.035, blue: 0.06)],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+        .ignoresSafeArea()
+    }
+}
+
+private struct KLiOSPrimaryButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .background(
+                LinearGradient(colors: [Color(red: 0.20, green: 0.53, blue: 0.88),
+                                        Color(red: 0.35, green: 0.35, blue: 0.78)],
+                               startPoint: .leading, endPoint: .trailing),
+                in: RoundedRectangle(cornerRadius: 14)
+            )
+            .opacity(configuration.isPressed ? 0.78 : 1)
+    }
+}
+
+private struct KLiOSSecondaryButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .background(.white.opacity(configuration.isPressed ? 0.12 : 0.07),
+                        in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
