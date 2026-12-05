@@ -21,5 +21,6 @@ FOUNDATION_EXPORT const char * _Nullable KLiOSRuntimeStatus(void);
 FOUNDATION_EXPORT int KLiOSRuntimeAttachMetalLayer(void *metalLayer);
 FOUNDATION_EXPORT int KLiOSRuntimePresentMetal(int width, int height);
 FOUNDATION_EXPORT void KLiOSRuntimeStopMetal(void);
+FOUNDATION_EXPORT void KLiOSRuntimeStopGuest(void);
 
 NS_ASSUME_NONNULL_END
