@@ -26,6 +26,19 @@ private struct KLiOSLibraryItem: Codable, Identifiable {
     var importedAt: Date
 }
 
+private struct KLiOSGameTarget: Identifiable {
+    let id: String
+    let title: String
+    let engine: String
+    let entry: String
+    let tree: String
+    let apk: String
+    let obb: String
+    let kind: String
+
+    var isFolderFed: Bool { ["native", "gles3jni", "sdl2"].contains(kind) }
+}
+
 @MainActor
 private final class KLiOSLibrary: ObservableObject {
     @Published private(set) var items: [KLiOSLibraryItem] = []
@@ -127,7 +140,7 @@ private final class KLiOSLibrary: ObservableObject {
         }
     }
 
-    func stage(_ item: KLiOSLibraryItem, for target: String) throws -> String {
+    func stage(_ item: KLiOSLibraryItem, for target: KLiOSGameTarget) throws -> String {
         let sourceFolder = libraryRoot.appendingPathComponent(item.folderName, isDirectory: true)
         let lower = item.fileName.lowercased()
         if lower.contains("questcraft") || lower.contains("qcxr") || lower.contains("pojlib") {
@@ -139,34 +152,36 @@ private final class KLiOSLibrary: ObservableObject {
         if item.kind == "APK" {
             let sourceAPK = sourceFolder.appendingPathComponent(item.fileName)
             let sourceAssets = sourceFolder.appendingPathComponent("payload/assets", isDirectory: true)
-            var isDirectory: ObjCBool = false
-            guard fm.fileExists(atPath: sourceAPK.path),
-                  fm.fileExists(atPath: sourceAssets.path, isDirectory: &isDirectory),
-                  isDirectory.boolValue else {
+            let targetRoot = documents.appendingPathComponent(target.tree, isDirectory: true)
+            let targetAPK = targetRoot.appendingPathComponent(target.apk)
+            let targetAssets = targetRoot.appendingPathComponent("assets", isDirectory: true)
+            try fm.createDirectory(at: targetRoot, withIntermediateDirectories: true)
+
+            var assetsIsDirectory: ObjCBool = false
+            let hasAssets = fm.fileExists(atPath: sourceAssets.path, isDirectory: &assetsIsDirectory)
+                && assetsIsDirectory.boolValue
+            if !hasAssets && !target.isFolderFed {
                 throw NSError(domain: "KLiOSLibrary", code: 11,
                               userInfo: [NSLocalizedDescriptionKey:
-                                "This APK has no assets/ directory to stage for the selected runtime."])
+                                "This APK has no assets/ directory required by the selected runtime profile."])
             }
-
-            let targetRoot = documents.appendingPathComponent(target, isDirectory: true)
-            let targetAssets = targetRoot.appendingPathComponent("assets", isDirectory: true)
-            let targetAPK = documents.appendingPathComponent("\(target).apk")
-            try fm.createDirectory(at: targetRoot, withIntermediateDirectories: true)
-            if fm.fileExists(atPath: targetAssets.path) { try fm.removeItem(at: targetAssets) }
             if fm.fileExists(atPath: targetAPK.path) { try fm.removeItem(at: targetAPK) }
-            try fm.copyItem(at: sourceAssets, to: targetAssets)
+            if fm.fileExists(atPath: targetAssets.path) { try fm.removeItem(at: targetAssets) }
             try fm.copyItem(at: sourceAPK, to: targetAPK)
-            return "Staged \(item.fileName) assets for \(target). Matching translated libraries must also be embedded in this app build."
+            if hasAssets { try fm.copyItem(at: sourceAssets, to: targetAssets) }
+            return "Staged \(item.fileName) into \(target.tree)/ using the runtime's expected APK/assets paths."
         }
 
         if item.kind == "OBB" {
             let sourceOBB = sourceFolder.appendingPathComponent(item.fileName)
-            let targetOBBRoot = documents.appendingPathComponent("android-files/obb", isDirectory: true)
+            let targetOBBRoot = documents
+                .appendingPathComponent("android-files", isDirectory: true)
+                .appendingPathComponent(target.obb, isDirectory: true)
             try fm.createDirectory(at: targetOBBRoot, withIntermediateDirectories: true)
             let targetOBB = targetOBBRoot.appendingPathComponent(item.fileName)
             if fm.fileExists(atPath: targetOBB.path) { try fm.removeItem(at: targetOBB) }
             try fm.copyItem(at: sourceOBB, to: targetOBB)
-            return "Staged OBB data under android-files/obb. This default layout is for Unity-style targets."
+            return "Staged OBB data into android-files/\(target.obb)/."
         }
 
         throw NSError(domain: "KLiOSLibrary", code: 12,
@@ -208,25 +223,25 @@ struct KLiOSRootView: View {
     @State private var handY = 0.0
     @State private var handDepth = 0.55
 
-    private let targets: [(id: String, title: String, engine: String, entry: String)] = [
-        ("beatsaber", "Beat Saber", "Unity / IL2CPP", "libmain"),
-        ("bonelab", "BONELAB", "Unity / IL2CPP", "libmain"),
-        ("vrchat", "VRChat", "Unity / IL2CPP", "libmain"),
-        ("openbrush", "Open Brush", "Unity / OpenXR", "libmain"),
-        ("superhot", "SUPERHOT VR", "Unity", "libmain"),
-        ("re4", "Resident Evil 4 VR", "Unreal Engine 4", "libUE4"),
-        ("redmatter2", "Red Matter 2", "Unreal Engine 4", "libUE4"),
-        ("intotheradius", "Into the Radius", "Unreal Engine 4", "libUE4"),
-        ("jkxr_ja", "Jedi Knight (JKA)", "OpenJK", "libopenjk_ja"),
-        ("jkxr_jo", "Jedi Knight (JO)", "OpenJK", "libopenjk_jo"),
-        ("cs1", "Counter-Strike 1.6", "SDL / Xash", "libxash"),
-        ("steamlink-vr", "Steam Link VR", "Qt / OpenXR", "libvrlink_scene"),
-        ("hl1", "Half-Life", "SDL / GLES", "libxash"),
-        ("hl2", "Half-Life 2", "SDL", "liblauncher"),
-        ("portal", "Portal", "SDL", "liblauncher"),
-        ("vicecity", "Vice City", "Native OpenXR", "libmiamivr"),
-        ("vampire", "Vampire: The Masquerade", "Unreal Engine 4", "libUE4"),
-        ("zix", "ZIX", "Unity / IL2CPP", "libmain")
+    private let targets: [KLiOSGameTarget] = [
+        .init(id: "beatsaber", title: "Beat Saber", engine: "Unity / IL2CPP", entry: "libmain", tree: "beatsaber", apk: "beatsaber.apk", obb: "obb", kind: "unity"),
+        .init(id: "bonelab", title: "BONELAB", engine: "Unity / IL2CPP", entry: "libmain", tree: "bonelab", apk: "bonelab.apk", obb: "obb", kind: "unity"),
+        .init(id: "vrchat", title: "VRChat", engine: "Unity / IL2CPP", entry: "libmain", tree: "vrchat", apk: "vrchat.apk", obb: "obb", kind: "unity"),
+        .init(id: "openbrush", title: "Open Brush", engine: "Unity / OpenXR", entry: "libmain", tree: "openbrush", apk: "openbrush.apk", obb: "obb", kind: "unity"),
+        .init(id: "superhot", title: "SUPERHOT VR", engine: "Unity", entry: "libmain", tree: "superhot", apk: "superhot.apk", obb: "obb", kind: "unity"),
+        .init(id: "re4", title: "Resident Evil 4 VR", engine: "Unreal Engine 4", entry: "libUE4", tree: "re4", apk: "re4.apk", obb: "Android/obb/com.Armature.VR4", kind: "ue4"),
+        .init(id: "redmatter2", title: "Red Matter 2", engine: "Unreal Engine 4", entry: "libUE4", tree: "redmatter2", apk: "redmatter2.apk", obb: "Android/obb/com.VerticalRobot.RedMatter2", kind: "ue4"),
+        .init(id: "intotheradius", title: "Into the Radius", engine: "Unreal Engine 4", entry: "libUE4", tree: "intotheradius", apk: "intotheradius.apk", obb: "Android/obb/com.CMGames.IntoTheRadius", kind: "ue4"),
+        .init(id: "jkxr_ja", title: "Jedi Knight (JKA)", engine: "OpenJK", entry: "libopenjk_ja", tree: "jkxr", apk: "jkxr.apk", obb: "obb", kind: "jkxr"),
+        .init(id: "jkxr_jo", title: "Jedi Knight (JO)", engine: "OpenJK", entry: "libopenjk_jo", tree: "jkxr", apk: "jkxr.apk", obb: "obb", kind: "jkxr"),
+        .init(id: "cs1", title: "Counter-Strike 1.6", engine: "SDL / Xash", entry: "libxash", tree: "cs1", apk: "cs1.apk", obb: "obb", kind: "sdl2"),
+        .init(id: "steamlink-vr", title: "Steam Link VR", engine: "Qt / OpenXR", entry: "libvrlink_scene", tree: "steamlink-vr", apk: "steamlink-vr.apk", obb: "obb", kind: "steamlink"),
+        .init(id: "hl1", title: "Half-Life", engine: "SDL / GLES", entry: "libxash", tree: "hl1", apk: "hl1.apk", obb: "obb", kind: "gles3jni"),
+        .init(id: "hl2", title: "Half-Life 2", engine: "SDL", entry: "liblauncher", tree: "hl2", apk: "hl2.apk", obb: "obb", kind: "sdl2"),
+        .init(id: "portal", title: "Portal", engine: "SDL", entry: "liblauncher", tree: "portal", apk: "portal.apk", obb: "obb", kind: "sdl2"),
+        .init(id: "vicecity", title: "Vice City", engine: "Native OpenXR", entry: "libmiamivr", tree: "vicecity", apk: "vicecity.apk", obb: "obb", kind: "native"),
+        .init(id: "vampire", title: "Vampire: The Masquerade", engine: "Unreal Engine 4", entry: "libUE4", tree: "vampire", apk: "vampire.apk", obb: "Android/obb/com.fasttravelgames.lollipop", kind: "ue4"),
+        .init(id: "zix", title: "ZIX", engine: "Unity / IL2CPP", entry: "libmain", tree: "zix", apk: "zix.apk", obb: "obb", kind: "unity")
     ]
 
     var body: some View {
@@ -613,7 +628,8 @@ struct KLiOSRootView: View {
             if item.kind == "APK" || item.kind == "OBB" {
                 Button {
                     do {
-                        let stagedMessage = try library.stage(item, for: selectedTarget)
+                        let target = targets.first(where: { $0.id == selectedTarget }) ?? targets[0]
+                        let stagedMessage = try library.stage(item, for: target)
                         checkRuntime()
                         runtimeMessage = "\(stagedMessage)\n\(runtimeMessage)"
                     } catch {
@@ -716,13 +732,13 @@ struct KLiOSRootView: View {
 
         let targetMatches = manifestTarget == selectedTarget
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let folderFedTargets: Set<String> = ["cs1", "hl1", "hl2", "portal", "vicecity"]
         let packageDataReady: Bool
-        if folderFedTargets.contains(selectedTarget) {
+        if target.isFolderFed {
             packageDataReady = true
         } else {
-            let assets = documents.appendingPathComponent("\(selectedTarget)/assets", isDirectory: true)
-            let apk = documents.appendingPathComponent("\(selectedTarget).apk")
+            let tree = documents.appendingPathComponent(target.tree, isDirectory: true)
+            let assets = tree.appendingPathComponent("assets", isDirectory: true)
+            let apk = tree.appendingPathComponent(target.apk)
             var assetsIsDirectory: ObjCBool = false
             packageDataReady = FileManager.default.fileExists(atPath: assets.path, isDirectory: &assetsIsDirectory)
                 && assetsIsDirectory.boolValue
