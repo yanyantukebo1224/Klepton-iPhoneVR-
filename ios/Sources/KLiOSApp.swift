@@ -957,18 +957,39 @@ private struct KLiOSSecondaryButton: ButtonStyle {
 
 private struct KLiOSRuntimeDisplay: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var showDiagnostics = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+            Color.black
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(count: 3) { showDiagnostics.toggle() }
+
             KLiOSMetalPreview { renderer in
                 renderer.enableRuntimeCompositor()
             }
             .ignoresSafeArea()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            if showDiagnostics {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("KLEPTON LIVE DIAGNOSTICS")
+                        .font(.caption.weight(.black)).tracking(1)
+                    Text("Guest state: \(KLiOSRuntimeGuestState())")
+                    Text(KLiOSRuntimeStatus().map { String(cString: $0) } ?? "No runtime status")
+                }
+                .font(.caption.monospaced())
+                .padding(14)
+                .frame(maxWidth: 430, alignment: .leading)
+                .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.12)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(14)
+                .allowsHitTesting(false)
+            }
+
             Button {
-                KLiOSRuntimeStopGuest()
                 dismiss()
             } label: {
                 Label("Exit VR", systemImage: "xmark")
@@ -982,9 +1003,9 @@ private struct KLiOSRuntimeDisplay: View {
         }
         .background(.black)
         .persistentSystemOverlays(.hidden)
+        .onDisappear { KLiOSRuntimeStopGuest() }
     }
 }
-
 private struct KLiOSMetalPreview: UIViewRepresentable {
     var onRendererReady: ((KLiOSSBSRenderer) -> Void)? = nil
 
