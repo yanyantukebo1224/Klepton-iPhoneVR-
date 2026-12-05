@@ -974,6 +974,24 @@ private struct KLiOSRuntimeDisplay: View {
             .ignoresSafeArea()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                if KLiOSRuntimeHasStereoFrame() == 0 {
+                    VStack(spacing: 10) {
+                        ProgressView().tint(.cyan)
+                        Text("WAITING FOR STEREO FRAMES")
+                            .font(.caption.weight(.black)).tracking(1.2)
+                        Text("The runtime is active. The game must submit both left and right eye images.")
+                            .font(.caption).foregroundStyle(.white.opacity(0.7))
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 300)
+                    }
+                    .padding(20)
+                    .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 18))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+                }
+            }
+
             if showDiagnostics {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("KLEPTON LIVE DIAGNOSTICS")
