@@ -40,6 +40,12 @@
 // A/B possible from `run.sh` without regenerating the project.
 #include "kl_target.h"
 
+// The generated target table also owns the build-time default name. This file
+// needs that macro too, but must not instantiate the table a second time.
+#define KL_TARGET_ROW(...)
+#include "kl_target_table.h"
+#undef KL_TARGET_ROW
+
 #ifndef KL_TARGET_DEFAULT
 #define KL_TARGET_DEFAULT KL_TARGET_DEFAULT_NAME
 #endif
