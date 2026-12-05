@@ -127,6 +127,52 @@ private final class KLiOSLibrary: ObservableObject {
         }
     }
 
+    func stage(_ item: KLiOSLibraryItem, for target: String) throws -> String {
+        let sourceFolder = libraryRoot.appendingPathComponent(item.folderName, isDirectory: true)
+        let lower = item.fileName.lowercased()
+        if lower.contains("questcraft") || lower.contains("qcxr") || lower.contains("pojlib") {
+            throw NSError(domain: "KLiOSLibrary", code: 10,
+                          userInfo: [NSLocalizedDescriptionKey:
+                            "QuestCraft is an Android Java launcher. Its iOS JVM/JNI/LWJGL port is not available yet; this APK cannot be staged as a native guest."])
+        }
+
+        if item.kind == "APK" {
+            let sourceAPK = sourceFolder.appendingPathComponent(item.fileName)
+            let sourceAssets = sourceFolder.appendingPathComponent("payload/assets", isDirectory: true)
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: sourceAPK.path),
+                  fm.fileExists(atPath: sourceAssets.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else {
+                throw NSError(domain: "KLiOSLibrary", code: 11,
+                              userInfo: [NSLocalizedDescriptionKey:
+                                "This APK has no assets/ directory to stage for the selected runtime."])
+            }
+
+            let targetRoot = documents.appendingPathComponent(target, isDirectory: true)
+            let targetAssets = targetRoot.appendingPathComponent("assets", isDirectory: true)
+            let targetAPK = documents.appendingPathComponent("\(target).apk")
+            try fm.createDirectory(at: targetRoot, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: targetAssets.path) { try fm.removeItem(at: targetAssets) }
+            if fm.fileExists(atPath: targetAPK.path) { try fm.removeItem(at: targetAPK) }
+            try fm.copyItem(at: sourceAssets, to: targetAssets)
+            try fm.copyItem(at: sourceAPK, to: targetAPK)
+            return "Staged \(item.fileName) assets for \(target). Matching translated libraries must also be embedded in this app build."
+        }
+
+        if item.kind == "OBB" {
+            let sourceOBB = sourceFolder.appendingPathComponent(item.fileName)
+            let targetOBBRoot = documents.appendingPathComponent("android-files/obb", isDirectory: true)
+            try fm.createDirectory(at: targetOBBRoot, withIntermediateDirectories: true)
+            let targetOBB = targetOBBRoot.appendingPathComponent(item.fileName)
+            if fm.fileExists(atPath: targetOBB.path) { try fm.removeItem(at: targetOBB) }
+            try fm.copyItem(at: sourceOBB, to: targetOBB)
+            return "Staged OBB data under android-files/obb. This default layout is for Unity-style targets."
+        }
+
+        throw NSError(domain: "KLiOSLibrary", code: 12,
+                      userInfo: [NSLocalizedDescriptionKey: "Only APK and OBB packages can be staged."])
+    }
+
     func remove(at offsets: IndexSet) {
         let removed = offsets.map { items[$0] }
         for item in removed {
@@ -547,20 +593,38 @@ struct KLiOSRootView: View {
     }
 
     private func packageCard(_ item: KLiOSLibraryItem) -> some View {
-        HStack(alignment: .top, spacing: 13) {
-            Image(systemName: item.kind == "APK" ? "app.badge" : (item.kind == "OBB" ? "externaldrive.fill" : "doc.zipper"))
-                .font(.title2).foregroundStyle(.cyan)
-                .frame(width: 48, height: 48)
-                .background(.cyan.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text(item.title).font(.headline).lineLimit(1)
-                    Spacer()
-                    Text(item.kind).font(.caption2.bold()).foregroundStyle(.cyan)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 13) {
+                Image(systemName: item.kind == "APK" ? "app.badge" : (item.kind == "OBB" ? "externaldrive.fill" : "doc.zipper"))
+                    .font(.title2).foregroundStyle(.cyan)
+                    .frame(width: 48, height: 48)
+                    .background(.cyan.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(item.title).font(.headline).lineLimit(1)
+                        Spacer()
+                        Text(item.kind).font(.caption2.bold()).foregroundStyle(.cyan)
+                    }
+                    Text(item.fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.detail).font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(item.fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Text(item.detail).font(.caption2).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if item.kind == "APK" || item.kind == "OBB" {
+                Button {
+                    do {
+                        runtimeMessage = try library.stage(item, for: selectedTarget)
+                        checkRuntime()
+                    } catch {
+                        runtimeMessage = error.localizedDescription
+                    }
+                } label: {
+                    Label(item.kind == "APK" ? "Stage for \(selectedTarget)" : "Stage OBB data",
+                          systemImage: "arrow.down.to.line")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
         }
         .padding(14)
