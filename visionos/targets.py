@@ -640,7 +640,7 @@ TARGETS = {
         "kind":    "sdl2",
         "product": "KleptonPortalVR",
         "display": "Portal",
-    },,
+    },
     "doom3quest": {
         "libs":    None,
         "srcdir":  "doom3quest/lib/arm64-v8a",
