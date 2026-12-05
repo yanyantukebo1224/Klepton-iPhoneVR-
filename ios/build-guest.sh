@@ -5,11 +5,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-OUT="\${KLEPTON_GUEST_FRAMEWORKS:-$ROOT/ios/build/GuestFrameworks}"
+OUT="${KLEPTON_GUEST_FRAMEWORKS:-$ROOT/ios/build/GuestFrameworks}"
 TMP="$ROOT/ios/build/guest-source"
-SOURCE="\${KLEPTON_GUEST_DIR:-}"
+SOURCE="${KLEPTON_GUEST_DIR:-}"
 
-if [[ -z "$SOURCE" && -n "\${KLEPTON_APK:-}" ]]; then
+if [[ -z "$SOURCE" && -n "${KLEPTON_APK:-}" ]]; then
   command -v unzip >/dev/null || { echo "!! unzip is required to read KLEPTON_APK" >&2; exit 2; }
   rm -rf "$TMP"
   mkdir -p "$TMP"
@@ -34,20 +34,20 @@ fi
 
 shopt -s nullglob
 LIBS=("$SOURCE"/*.so)
-((\${#LIBS[@]} > 0)) || { echo "!! no arm64-v8a .so files found in $SOURCE" >&2; exit 2; }
+((${#LIBS[@]} > 0)) || { echo "!! no arm64-v8a .so files found in $SOURCE" >&2; exit 2; }
 
 make build/klepton-ld
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
 MANIFEST="$OUT/GuestRuntimeManifest.json"
-printf '{\n  "target": "%s",\n  "platform": "ios",\n  "minimumOS": "17.0",\n  "libraries": [\n' "\${KLEPTON_TARGET:-beatsaber}" > "$MANIFEST"
+printf '{\n  "target": "%s",\n  "platform": "ios",\n  "minimumOS": "17.0",\n  "libraries": [\n' "${KLEPTON_TARGET:-beatsaber}" > "$MANIFEST"
 
-for i in "\${!LIBS[@]}"; do
-  SO="\${LIBS[$i]}"
+for i in "${!LIBS[@]}"; do
+  SO="${LIBS[$i]}"
   NAME="$(basename "$SO" .so)"
   # Loader maps '+' to 'x' when resolving framework executable names.
-  FWNAME="\${NAME//+/x}"
+  FWNAME="${NAME//+/x}"
   IDNAME="$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9.-' '-')"
   FW="$OUT/$FWNAME.framework"
   mkdir -p "$FW"
@@ -78,4 +78,4 @@ PLIST
 done
 
 printf '  ]\n}\n' >> "$MANIFEST"
-echo "[ios-guest] translated \${#LIBS[@]} arm64 libraries into $OUT"
+echo "[ios-guest] translated ${#LIBS[@]} arm64 libraries into $OUT"
