@@ -147,11 +147,15 @@ struct KLiOSRootView: View {
     /// Android package queries and extract only its assets/ payload into the
     /// path expected by kl_app_configure. Native guest code is never loaded
     /// from Documents; translated Mach-O frameworks must be embedded at build time.
-    private func importBeatSaberAPK(_ result: Result<URL, Error>) {
+    private func importBeatSaberAPK(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
             packageMessage = "Import failed: \(error.localizedDescription)"
-        case .success(let source):
+        case .success(let urls):
+            guard let source = urls.first else {
+                packageMessage = "No package selected"
+                return
+            }
             let accessed = source.startAccessingSecurityScopedResource()
             defer { if accessed { source.stopAccessingSecurityScopedResource() } }
             let fm = FileManager.default
