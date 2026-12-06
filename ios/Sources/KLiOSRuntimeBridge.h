@@ -24,4 +24,13 @@ FOUNDATION_EXPORT void KLiOSRuntimeStopMetal(void);
 FOUNDATION_EXPORT int KLiOSRuntimeHasStereoFrame(void);
 FOUNDATION_EXPORT void KLiOSRuntimeStopGuest(void);
 
+// QuestCraft/Pojlib iOS host services. Paths are relative to the app-owned
+// Documents/QuestCraft directory; traversal and absolute paths are rejected.
+FOUNDATION_EXPORT int KLiOSQuestCraftPrepare(void);
+FOUNDATION_EXPORT NSString *KLiOSQuestCraftRootPath(void);
+FOUNDATION_EXPORT NSString * _Nullable KLiOSQuestCraftResolvePath(NSString *relativePath);
+FOUNDATION_EXPORT int KLiOSQuestCraftWriteFile(NSString *relativePath, NSData *data);
+FOUNDATION_EXPORT NSData * _Nullable KLiOSQuestCraftReadFile(NSString *relativePath);
+FOUNDATION_EXPORT void KLiOSQuestCraftLog(NSString *message);
+
 NS_ASSUME_NONNULL_END
