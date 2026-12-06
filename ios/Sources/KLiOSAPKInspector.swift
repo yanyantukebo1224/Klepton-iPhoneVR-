@@ -38,7 +38,7 @@ enum KLiOSAPKInspector {
                     libraries.append(String(parts[2]))
                 }
             }
-            if path.range(of: #"(^|/)classes([0-9]*)?\\.dex$"#, options: .regularExpression) != nil {
+            if path.range(of: #"(^|/)classes([0-9]*)?\.dex$"#, options: .regularExpression) != nil {
                 dex.insert(path)
             }
             if path.hasPrefix("assets/"), entry.type == .file { assets += 1 }
