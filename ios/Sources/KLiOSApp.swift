@@ -1143,13 +1143,15 @@ private final class KLiOSRuntimeMTKView: MTKView {
         super.layoutSubviews()
         let scale = window?.screen.scale ?? traitCollection.displayScale
         guard bounds.width > 0, bounds.height > 0, scale > 0 else { return }
+        contentScaleFactor = scale
+        if let metalLayer = layer as? CAMetalLayer { metalLayer.contentsScale = scale }
         let pixelSize = CGSize(
-            width: floor(bounds.width * scale),
-            height: floor(bounds.height * scale)
+            width: max(1, floor(bounds.width * scale)),
+            height: max(1, floor(bounds.height * scale))
         )
-        if drawableSize != pixelSize {
-            drawableSize = pixelSize
-        }
+        // Disable MTKView's point-based automatic resize; this view owns the
+        // physical-pixel drawable size, including after orientation changes.
+        if drawableSize != pixelSize { drawableSize = pixelSize }
     }
 }
 
@@ -1162,7 +1164,8 @@ private struct KLiOSMetalPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> MTKView {
         let view = KLiOSRuntimeMTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         view.backgroundColor = .black
-        view.autoResizeDrawable = true
+        view.autoResizeDrawable = false
+        view.contentMode = .scaleToFill
         view.framebufferOnly = true
         let threeFingerTap = UITapGestureRecognizer(
             target: context.coordinator,
