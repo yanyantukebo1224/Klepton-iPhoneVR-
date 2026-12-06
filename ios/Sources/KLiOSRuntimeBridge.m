@@ -116,3 +116,68 @@ void KLiOSRuntimeStopGuest(void) {
     kl_app_guest_stop();
 #endif
 }
+
+#pragma mark - QuestCraft / Pojlib iOS host services
+
+static NSString *KLiOSQuestCraftRoot(void) {
+    NSURL *documents = [[[NSFileManager defaultManager]
+        URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+    return [[documents URLByAppendingPathComponent:@"QuestCraft" isDirectory:YES] path];
+}
+
+NSString *KLiOSQuestCraftRootPath(void) {
+    return KLiOSQuestCraftRoot();
+}
+
+NSString * _Nullable KLiOSQuestCraftResolvePath(NSString *relativePath) {
+    if (relativePath.length == 0 || [relativePath hasPrefix:@"/"] ||
+        [relativePath containsString:@"\\\\"]) return nil;
+    NSArray<NSString *> *parts = [relativePath pathComponents];
+    for (NSString *part in parts) {
+        if ([part isEqualToString:@".."] || [part isEqualToString:@"."]) return nil;
+    }
+    NSString *root = KLiOSQuestCraftRoot();
+    NSString *candidate = [[root stringByAppendingPathComponent:relativePath] stringByStandardizingPath];
+    NSString *prefix = [root stringByAppendingString:@"/"];
+    if (![candidate hasPrefix:prefix]) return nil;
+    return candidate;
+}
+
+int KLiOSQuestCraftPrepare(void) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *root = KLiOSQuestCraftRoot();
+    NSArray<NSString *> *directories = @[
+        @"", @"assets", @"assets/indexes", @"assets/objects",
+        @"libraries", @"versions", @"instances", @"mods",
+        @"resourcepacks", @"saves", @"logs", @"runtime", @"tmp"
+    ];
+    NSError *error = nil;
+    for (NSString *relative in directories) {
+        NSString *path = relative.length ? [root stringByAppendingPathComponent:relative] : root;
+        if (![fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:&error]) {
+            NSLog(@"[QuestCraft] directory setup failed: %@", error);
+            return (int)(error.code ?: -1);
+        }
+    }
+    return 0;
+}
+
+int KLiOSQuestCraftWriteFile(NSString *relativePath, NSData *data) {
+    NSString *path = KLiOSQuestCraftResolvePath(relativePath);
+    if (!path || !data) return -1;
+    NSString *parent = [path stringByDeletingLastPathComponent];
+    NSError *error = nil;
+    if (![[NSFileManager defaultManager] createDirectoryAtPath:parent
+        withIntermediateDirectories:YES attributes:nil error:&error]) return (int)error.code;
+    if (![data writeToFile:path options:NSDataWritingAtomic error:&error]) return (int)error.code;
+    return 0;
+}
+
+NSData * _Nullable KLiOSQuestCraftReadFile(NSString *relativePath) {
+    NSString *path = KLiOSQuestCraftResolvePath(relativePath);
+    return path ? [NSData dataWithContentsOfFile:path] : nil;
+}
+
+void KLiOSQuestCraftLog(NSString *message) {
+    NSLog(@"[QuestCraft] %@", message ?: @"");
+}
