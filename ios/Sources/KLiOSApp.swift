@@ -212,6 +212,7 @@ struct KLiOSRootView: View {
     @StateObject private var tracking = KLiOSTracking()
     @StateObject private var controllers = KLiOSControllerHub()
     @StateObject private var library = KLiOSLibrary()
+    @StateObject private var questCraft = KLiOSQuestCraftHost.shared
     @AppStorage("klepton.runtime.target") private var selectedTarget = "beatsaber"
     @State private var selectedTab = 0
     @State private var showImporter = false
@@ -408,6 +409,8 @@ struct KLiOSRootView: View {
                     }
                     .padding(16)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                    questCraftStorageCard
                 }
                 .padding(.horizontal, wide ? 28 : 16)
                 .padding(.vertical, 22)
@@ -417,6 +420,42 @@ struct KLiOSRootView: View {
             .background(KLiOSBackground())
         }
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var questCraftStorageCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "cube.transparent")
+                    .font(.title2)
+                    .foregroundStyle(.cyan)
+                    .frame(width: 44, height: 44)
+                    .background(.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("QuestCraft · iOS port").font(.headline)
+                    Text("Minecraft Java runtime foundation").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: questCraft.status == "Storage ready" ? "checkmark.circle.fill" : "externaldrive")
+                    .foregroundStyle(questCraft.status == "Storage ready" ? .green : .secondary)
+            }
+            Text(questCraft.status)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+            Button {
+                do {
+                    _ = try questCraft.prepare()
+                } catch {
+                    runtimeMessage = error.localizedDescription
+                }
+            } label: {
+                Label("Prepare QuestCraft storage", systemImage: "folder.badge.plus")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(KLiOSSecondaryButton())
+        }
+        .padding(16)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.cyan.opacity(0.12), lineWidth: 1))
     }
 
     private var homeHeroCard: some View {
