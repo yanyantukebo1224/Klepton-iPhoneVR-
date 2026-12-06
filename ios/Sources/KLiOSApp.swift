@@ -24,6 +24,11 @@ private struct KLiOSLibraryItem: Codable, Identifiable {
     var detail: String
     var folderName: String
     var importedAt: Date
+    var packageIdentifier: String? = nil
+    var splitName: String? = nil
+    var abis: [String] = []
+    var nativeLibraryCount: Int = 0
+    var dexCount: Int = 0
 }
 
 private struct KLiOSGameTarget: Identifiable {
@@ -67,7 +72,7 @@ private final class KLiOSLibrary: ObservableObject {
             let accessed = source.startAccessingSecurityScopedResource()
             defer { if accessed { source.stopAccessingSecurityScopedResource() } }
             let ext = source.pathExtension.lowercased()
-            guard ["apk", "obb", "zip"].contains(ext) else { continue }
+            guard ["apk", "obb", "zip", "apks", "xapk", "aab"].contains(ext) else { continue }
 
             let id = UUID().uuidString
             let folderName = id
@@ -88,7 +93,9 @@ private final class KLiOSLibrary: ObservableObject {
                         guard !parts.isEmpty, !parts.contains(".."),
                               !normalized.hasPrefix("/") else { continue }
                         let isAPKPayload = ext == "apk"
-                            ? (normalized.hasPrefix("assets/") || normalized.hasPrefix("lib/arm64-v8a/"))
+                            ? (normalized.hasPrefix("assets/") || normalized.hasPrefix("lib/") ||
+                               normalized == "AndroidManifest.xml" || normalized == "resources.arsc" ||
+                               normalized.range(of: #"^classes([0-9]*)?\\.dex$"#, options: .regularExpression) != nil)
                             : true
                         guard isAPKPayload else { continue }
                         let destination = payload.appendingPathComponent(normalized).standardizedFileURL
@@ -112,16 +119,21 @@ private final class KLiOSLibrary: ObservableObject {
                 let lower = source.lastPathComponent.lowercased()
                 let isQuestCraft = lower.contains("questcraft") || lower.contains("qcxr") ||
                                    lower.contains("pojlib")
+                let inspection = ext == "apk"
+                    ? try? KLiOSAPKInspector.inspect(stored, temporaryDirectory: folder.appendingPathComponent("inspection", isDirectory: true))
+                    : nil
                 let kind = ext.uppercased()
                 let detail: String
                 if isQuestCraft {
-                    detail = "QuestCraft Android launcher detected. Stored safely; iOS Java/JNI port is not yet integrated."
-                } else if ext == "apk" {
-                    detail = "APK imported. Assets and arm64-v8a libraries indexed as data; a matching signed iOS translation is still required."
+                    detail = "QuestCraft Android launcher detected. APK indexed; iOS Java/JNI/LWJGL runtime is not integrated."
+                } else if let inspection {
+                    detail = "APK inspected: \(inspection.summary). Data import only; Android code is not executable on iOS."
                 } else if ext == "obb" {
                     detail = "OBB data imported. It is not executable code."
+                } else if ["apks", "xapk", "aab"].contains(ext) {
+                    detail = "Android package bundle imported. Split APKs and metadata are retained for inspection; an iOS guest build is still required."
                 } else {
-                    detail = "Archive imported. Assign it to a compatible game profile before launch."
+                    detail = "Archive imported as data. It is not automatically executable."
                 }
                 let item = KLiOSLibraryItem(
                     id: id,
@@ -130,7 +142,12 @@ private final class KLiOSLibrary: ObservableObject {
                     kind: kind,
                     detail: "\(detail) Extracted files: \(extracted)",
                     folderName: folderName,
-                    importedAt: Date()
+                    importedAt: Date(),
+                    packageIdentifier: inspection?.packageIdentifier,
+                    splitName: inspection?.splitName,
+                    abis: inspection?.abis ?? [],
+                    nativeLibraryCount: inspection?.nativeLibraries.count ?? 0,
+                    dexCount: inspection?.dexCount ?? 0
                 )
                 items.insert(item, at: 0)
                 persist()
@@ -548,7 +565,7 @@ struct KLiOSRootView: View {
                     HStack(alignment: .center) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Game Library").font(.largeTitle.bold())
-                            Text("Your imported APK, OBB and data packages")
+                            Text("APK, split APK bundle, XAPK, OBB and ZIP imports")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -806,6 +823,13 @@ struct KLiOSRootView: View {
                     Text(item.fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     Text(item.detail).font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let package = item.packageIdentifier {
+                        Text(package).font(.caption2.monospaced()).foregroundStyle(.cyan)
+                    }
+                    if !item.abis.isEmpty {
+                        Text("ABI: \(item.abis.joined(separator: ", ")) · \(item.nativeLibraryCount) .so · \(item.dexCount) DEX")
+                            .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    }
                 }
             }
             if item.kind == "APK" || item.kind == "OBB" {
