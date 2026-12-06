@@ -17,6 +17,42 @@ QuestCraft is built around:
 
 The current Pojlib branch uses Android APIs such as `Activity`, `Context`, `android.system.Os`, Android logging and Android native library loading. Its native launcher expects Android ELF libraries and a Linux/Android JVM. Those pieces cannot be embedded unchanged into an iOS bundle.
 
+## Revised implementation decision: Amethyst iOS + Vivecraft
+
+Do not try to execute the QuestCraft Android APK as the Java runtime. The more direct iOS route is to reuse the proven iOS Minecraft Java stack and make Klepton the XR host.
+
+### Runtime base
+
+Use [AngelAuraMC/Amethyst-iOS](https://github.com/AngelAuraMC/Amethyst-iOS) as the reference/base for:
+- iOS-native Java launcher and game-version installation flow.
+- iOS-built Azul Zulu JREs (the repository currently packages Java 8, 17, 21 and 25 runtimes).
+- LWJGL compatibility classes and the native OpenGL/Metal translation stack.
+- Minecraft libraries/assets/classpath construction and account flow.
+
+The current upstream repository is GPL-3.0. Before copying or linking code, preserve its license and notices and check the licenses of each bundled dependency. Prefer a pinned source dependency/build artifact over copying arbitrary files into Klepton.
+
+### Game target
+
+Use Minecraft Java Edition + a matching **Vivecraft** build as the first VR game. QuestCraft's user-facing goal is retained, but the Android Unity/QCXR wrapper is not the iOS launch mechanism.
+
+- Select a Minecraft version supported by both the selected Amethyst JRE and a matching Vivecraft release.
+- Install the user's own Minecraft game files through the normal launcher/account flow.
+- Install the matching Vivecraft mod into that profile.
+- Patch Vivecraft's OpenXR provider/loader boundary to resolve against Klepton's OpenXR runtime and iOS host bridge.
+- Keep Vivecraft's Java-side action/input model; map head pose, hand pose, grip/trigger, buttons and haptics from Klepton's ARKit/Vision/GameController input providers.
+- Keep rendering on the Amethyst-compatible LWJGL/Metal translation path initially. Do not assume Quest OpenXR Android binaries or Unity OVRPlugin binaries can be reused on iOS.
+
+### Integration stages
+
+- J1: pin Amethyst source revision, record GPL/dependency notices, and build its iOS Java/LWJGL artifacts in CI.
+- J2: embed the JRE and launcher/native frameworks in Klepton's signed app bundle; add a Minecraft Java profile and a visible install/launch state machine.
+- J3: launch a vanilla Java Edition profile and verify input, audio and frame presentation on an actual iPhone.
+- J4: install a matching Vivecraft mod and verify the Java-side OpenXR provider can enumerate Klepton's runtime.
+- J5: connect Vivecraft actions to Klepton's 6DoF head/hand/controller data and render both eyes through the existing Metal compositor.
+- J6: test a world session, recentering, pause/resume and clean shutdown.
+
+**Important:** Amethyst's README documents JIT as a performance requirement for usable gameplay on iOS. A successful compile or an embedded JRE does not prove a supported device can execute Minecraft at usable speed. The deployment/signing path must be validated on the target iPhone before promising a runnable build.
+
 ## AVP Play reference
 
 Use AVP Play's architecture as a reference, not its visionOS build output:
