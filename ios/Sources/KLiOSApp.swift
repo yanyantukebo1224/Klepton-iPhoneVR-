@@ -26,9 +26,9 @@ private struct KLiOSLibraryItem: Codable, Identifiable {
     var importedAt: Date
     var packageIdentifier: String? = nil
     var splitName: String? = nil
-    var abis: [String] = []
-    var nativeLibraryCount: Int = 0
-    var dexCount: Int = 0
+    var abis: [String]? = nil
+    var nativeLibraryCount: Int? = nil
+    var dexCount: Int? = nil
 }
 
 private struct KLiOSGameTarget: Identifiable {
@@ -876,8 +876,8 @@ struct KLiOSRootView: View {
                     if let package = item.packageIdentifier {
                         Text(package).font(.caption2.monospaced()).foregroundStyle(.cyan)
                     }
-                    if !item.abis.isEmpty {
-                        Text("ABI: \(item.abis.joined(separator: ", ")) · \(item.nativeLibraryCount) .so · \(item.dexCount) DEX")
+                    if let abis = item.abis, !abis.isEmpty {
+                        Text("ABI: \(abis.joined(separator: ", ")) · \(item.nativeLibraryCount ?? 0) .so · \(item.dexCount ?? 0) DEX")
                             .font(.caption2.monospaced()).foregroundStyle(.secondary)
                     }
                 }
