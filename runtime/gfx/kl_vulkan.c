@@ -58,6 +58,8 @@ void *kl_vulkan_lookup(const char *n) { (void)n; return NULL; }
 int   kl_vulkan_available(void) { return 0; }
 void  kl_vulkan_stats(unsigned *p, unsigned *c) { if (p) *p = 0; if (c) *c = 0; }
 int   kl_vulkan_guest_active(void) { return 0; }
+// No Vulkan instance exists in the no-header/no-MoltenVK build.
+int   kl_vulkan_display_luid(uint8_t out[8]) { (void)out; return 0; }
 unsigned long long kl_vulkan_eye_image(int s, int e, unsigned w, unsigned h, int srgb) {
     (void)s; (void)e; (void)w; (void)h; (void)srgb; return 0;
 }
@@ -78,6 +80,7 @@ void *kl_vulkan_layer_mtl_texture(int k, int s, int e, int *w, int *h) {
 }
 void  kl_vulkan_layer_rekey(int old_key, int new_key) { (void)old_key; (void)new_key; }
 void  kl_vulkan_capture_eyes(unsigned f, int s) { (void)f; (void)s; }
+void  kl_vulkan_capture_layers(void) {}
 void  kl_vulkan_frame_done(int s) { (void)s; }
 unsigned long long kl_vulkan_frame_serial(void) { return 0; }
 // The OpenXR seam. Answering "not supported" here is what keeps

@@ -51,7 +51,7 @@ RUNTIME_SHIP := runtime/kl_env.c runtime/kl_image.c runtime/kl_stub_cells.S runt
            runtime/libc/kl_libc.c runtime/libc/kl_libc_slink.c runtime/libc/kl_pthread.c runtime/kl_dl.c \
            runtime/guest/kl_ndk.c runtime/kl_x18.c runtime/kl_target.c \
            $(RUNTIME_JNI) \
-           runtime/gfx/kl_egl.c runtime/media/kl_opensl.c runtime/media/kl_audio.c runtime/xr/kl_ovrp.c \
+           runtime/gfx/kl_egl.c runtime/media/kl_opensl.c runtime/media/kl_audio.c runtime/xr/kl_hand_tracking.c runtime/xr/kl_ovrp.c \
            runtime/xr/kl_ovrp_sret.S runtime/gfx/kl_reproject.c runtime/gfx/kl_present.c \
            runtime/xr/kl_ovrplat.c runtime/xr/kl_openxr.c runtime/media/kl_mediandk.c runtime/media/kl_vtdec.c runtime/media/kl_avdec.m \
            runtime/gfx/kl_vulkan.c \
@@ -650,7 +650,8 @@ build/t_fove: tests/t_fove.c $(RUNTIME) $(RUNTIME_HDRS)
 # Each test writes to a log and is checked BEFORE the log is filtered. Piping a
 # test straight into tail/grep would hand make the filter's exit status instead
 # of the test's, so a failing test would leave the sweep green.
-check: build/t_opus build/t_variadic build/t_load build/t_il2cpp build/m_boot build/t_haptics build/t_hevc build/t_xrspace build/t_xrinput build/t_softinput build/t_ctr build/t_bcast build/t_fault build/t_glcaps build/t_fove build/t_x18race build/klepton-ld build/t_audio build/t_sem build/t_mtx build/t_tgkill build/t_posebound build/t_ovrpfloor build/t_jniobj build/t_uevk
+check: build/t_hand_tracking build/t_opus build/t_variadic build/t_load build/t_il2cpp build/m_boot build/t_haptics build/t_hevc build/t_xrspace build/t_xrinput build/t_softinput build/t_ctr build/t_bcast build/t_fault build/t_glcaps build/t_fove build/t_x18race build/klepton-ld build/t_audio build/t_sem build/t_mtx build/t_tgkill build/t_posebound build/t_ovrpfloor build/t_jniobj build/t_uevk
+	@echo "=== hand tracking ===" && ./build/t_hand_tracking
 	@echo "=== variadic ABI ===" && ./build/t_variadic
 	@./build/t_x18race > build/x18race.log 2>&1 || { cat build/x18race.log; exit 1; }
 	@head -1 build/x18race.log && tail -1 build/x18race.log
@@ -962,6 +963,35 @@ xros-sim: build/xrsim/libklepton.dylib
 	@printf '  xrsim      '; xcrun vtool -show-build $< | grep -E 'platform' | tr -d '\n'
 	@printf '  %s\n' "$$(ls -l $< | awk '{print $$5" bytes"}')"
 
+# iOS device runtime. Keep this separate from the visionOS target: the
+# iPhone host uses UIKit/ARKit and an iOS SDK, but shares the platform-neutral
+# guest runtime and the kl_app bundle entry point.
+IOS_SDK := $(shell xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
+IOS_CFLAGS := -g -O1 -Wall -Wextra -Wno-unused-parameter -target arm64-apple-ios17.0 -isysroot $(IOS_SDK) $(MVK_INC) $(RUNTIME_INC)
+IOS_RUNTIME := $(RUNTIME_SHIP) visionos/Sources/kl_app.c runtime/gfx/kl_ios_sbs.m
+
+.PHONY: ios-device
+ios-device: build/ios/libklepton.dylib
+	@printf '  ios        '; xcrun vtool -show-build $< | grep -E 'platform' | tr -d '\n'
+	@printf '  %s\n' "$$(ls -l $< | awk '{print $$5" bytes"}')"
+
+build/ios/libklepton.a: $(IOS_RUNTIME) $(RUNTIME_ALL_HDRS) visionos/Sources/kl_app.h
+	@mkdir -p build/ios/obj
+	@rm -f $@ build/ios/obj/*.o
+	@set -e; for s in $(IOS_RUNTIME); do \
+	  o=build/ios/obj/$$(basename $$s | sed 's/\.[cSm]$$/.o/'); \
+	  $(CC) $(IOS_CFLAGS) -c $$s -o $$o; \
+	done
+	@ar rcs $@ build/ios/obj/*.o
+
+build/ios/libklepton.dylib: build/ios/libklepton.a
+	@$(CC) -target arm64-apple-ios17.0 -isysroot $(IOS_SDK) -arch arm64 \
+	   -dynamiclib -o $@ -Wl,-all_load $< -lz -framework AudioToolbox \
+	   -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework IOSurface \
+	   -framework CoreFoundation -framework AVFoundation -framework Foundation \
+	   -framework Metal -framework QuartzCore \
+	   -install_name @rpath/KleptonRuntime.framework/KleptonRuntime
+
 # The two archives as one XCFramework, so the app target links the right slice
 # without a per-platform search path. Xcode resolves the slice from the
 # destination; getting that wrong otherwise fails as a confusing arch mismatch.
@@ -1116,6 +1146,18 @@ build/t_haptics: tests/t_haptics.c $(RUNTIME) $(RUNTIME_HDRS)
 .PHONY: haptics
 haptics: build/t_haptics
 	@./build/t_haptics
+
+# The backend-neutral hand input seam: Vision's 21 landmarks become stable
+# tracking-space joint samples and 24 legacy-hand segment frames. The OVRP
+# ABI adapter and its fixed-layout assertions live in kl_ovrp.c; this focused
+# test exercises the provider-independent snapshot/geometry stage.
+build/t_hand_tracking: tests/t_hand_tracking.c runtime/xr/kl_hand_tracking.c runtime/xr/kl_hand_tracking.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ tests/t_hand_tracking.c runtime/xr/kl_hand_tracking.c -lm -pthread
+
+.PHONY: hand_tracking
+hand_tracking: build/t_hand_tracking
+	@./build/t_hand_tracking
 
 # The block-seam harness. Models the guest's mixer — a copy-callback in front of
 # an asynchronous producer — so the AAudio path can be measured on the host,
