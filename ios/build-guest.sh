@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 OUT="${KLEPTON_GUEST_FRAMEWORKS:-$ROOT/ios/build/GuestFrameworks}"
+MANIFEST="$OUT/GuestRuntimeManifest.json"
 TMP="$ROOT/ios/build/guest-source"
 SOURCE="${KLEPTON_GUEST_DIR:-}"
 TARGET="${KLEPTON_TARGET:-beatsaber}"
@@ -84,7 +85,6 @@ make build/klepton-ld
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
-MANIFEST="$OUT/GuestRuntimeManifest.json"
 printf '{\n  "target": "%s",\n  "entry": "%s",\n  "kind": "%s",\n  "tree": "%s",\n  "apk": "%s",\n  "platform": "ios",\n  "minimumOS": "17.0",\n  "libraries": [\n' \
   "$TARGET" "$ENTRY" "$KIND" "$TREE" "$APK" > "$MANIFEST"
 
