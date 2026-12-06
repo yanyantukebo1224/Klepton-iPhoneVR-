@@ -419,8 +419,8 @@ struct KLiOSRootView: View {
                             .frame(width: 48, height: 48)
                             .background(.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("QuestCraft iOS port").font(.headline)
-                            Text("The Android launcher still needs an iOS Java/JNI/LWJGL host. Imported APK files are data, not executable iOS code.")
+                            Text("Minecraft Java + Vivecraft").font(.headline)
+                            Text("The Android QuestCraft APK is not the iOS runtime. The planned path is an iOS Java/LWJGL host with Vivecraft connected to Klepton OpenXR.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
