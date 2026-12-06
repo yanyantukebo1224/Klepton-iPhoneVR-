@@ -109,6 +109,14 @@ void KLiOSRuntimeStopMetal(void) {
 #endif
 }
 
+int KLiOSRuntimeHasStereoFrame(void) {
+#if KL_ENABLE_RUNTIME
+    return kl_ios_sbs_has_frame();
+#else
+    return 0;
+#endif
+}
+
 
 void KLiOSRuntimeStopGuest(void) {
 #if KL_ENABLE_RUNTIME
