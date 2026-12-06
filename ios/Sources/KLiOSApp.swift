@@ -252,19 +252,13 @@ struct KLiOSRootView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            NavigationStack { homePage }
-                .tabItem { Label("Home", systemImage: "sparkles") }
-                .tag(0)
-            NavigationStack { libraryPage }
-                .tabItem { Label("Library", systemImage: "square.grid.2x2.fill") }
-                .tag(1)
-            NavigationStack { trackingPage }
-                .tabItem { Label("Tracking", systemImage: "viewfinder") }
-                .tag(2)
-            NavigationStack { settingsPage }
-                .tabItem { Label("System", systemImage: "gearshape.fill") }
-                .tag(3)
+            NavigationStack { homePage }.tag(0)
+            NavigationStack { libraryPage }.tag(1)
+            NavigationStack { trackingPage }.tag(2)
+            NavigationStack { settingsPage }.tag(3)
         }
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) { customTabBar }
         .tint(Color(red: 0.48, green: 0.76, blue: 1.0))
         // The game compositor must never reuse the 170pt diagnostic preview.
         // Give it a dedicated, edge-to-edge landscape surface.
@@ -308,6 +302,54 @@ struct KLiOSRootView: View {
         .onChange(of: handX) { _ in updateSimulation() }
         .onChange(of: handY) { _ in updateSimulation() }
         .onChange(of: handDepth) { _ in updateSimulation() }
+    }
+
+    private var customTabBar: some View {
+        HStack(spacing: 7) {
+            tabButton(0, title: "Home", symbol: "house.fill")
+            tabButton(1, title: "Library", symbol: "square.grid.2x2.fill")
+            tabButton(2, title: "Tracking", symbol: "viewfinder")
+            tabButton(3, title: "System", symbol: "slider.horizontal.3")
+        }
+        .padding(7)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 23, style: .continuous)
+                .stroke(.white.opacity(0.10), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 7)
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .padding(.bottom, 5)
+        .background(.clear)
+    }
+
+    private func tabButton(_ index: Int, title: String, symbol: String) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                selectedTab = index
+            }
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(selectedTab == index ? Color.cyan : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background {
+                if selectedTab == index {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.cyan.opacity(0.13))
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selectedTab == index ? .isSelected : [])
     }
 
     private var homePage: some View {
