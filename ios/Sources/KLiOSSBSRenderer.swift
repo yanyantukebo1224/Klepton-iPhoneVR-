@@ -90,8 +90,12 @@ final class KLiOSSBSRenderer: NSObject, MTKViewDelegate {
             runtimeCompositorStarted = KLiOSRuntimeAttachMetalLayer(Unmanaged.passUnretained(layer).toOpaque()) != 0
             return
         }
-        let size = layer.drawableSize
-        _ = KLiOSRuntimePresentMetal(Int32(size.width), Int32(size.height))
+        let scale = view.window?.screen.scale ?? view.traitCollection.displayScale
+        let width = max(1, Int((view.bounds.width * scale).rounded(.down)))
+        let height = max(1, Int((view.bounds.height * scale).rounded(.down)))
+        let physicalSize = CGSize(width: width, height: height)
+        if layer.drawableSize != physicalSize { layer.drawableSize = physicalSize }
+        _ = KLiOSRuntimePresentMetal(Int32(width), Int32(height))
     }
 
     func draw(in view: MTKView) {
