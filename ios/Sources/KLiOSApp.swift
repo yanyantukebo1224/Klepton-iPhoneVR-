@@ -153,7 +153,9 @@ private final class KLiOSLibrary: ObservableObject {
             let sourceAPK = sourceFolder.appendingPathComponent(item.fileName)
             let sourceAssets = sourceFolder.appendingPathComponent("payload/assets", isDirectory: true)
             let targetRoot = documents.appendingPathComponent(target.tree, isDirectory: true)
-            let targetAPK = targetRoot.appendingPathComponent(target.apk)
+            // kl_app.c resolves g_apk as <Documents>/<target.apk>, while assets
+            // live under <Documents>/<target.tree>/assets. Keep those paths distinct.
+            let targetAPK = documents.appendingPathComponent(target.apk)
             let targetAssets = targetRoot.appendingPathComponent("assets", isDirectory: true)
             try fm.createDirectory(at: targetRoot, withIntermediateDirectories: true)
 
@@ -838,7 +840,8 @@ struct KLiOSRootView: View {
         } else {
             let tree = documents.appendingPathComponent(target.tree, isDirectory: true)
             let assets = tree.appendingPathComponent("assets", isDirectory: true)
-            let apk = tree.appendingPathComponent(target.apk)
+            // Mirrors visionos/Sources/kl_app.c: g_apk is at Documents root.
+            let apk = documents.appendingPathComponent(target.apk)
             var assetsIsDirectory: ObjCBool = false
             packageDataReady = FileManager.default.fileExists(atPath: assets.path, isDirectory: &assetsIsDirectory)
                 && assetsIsDirectory.boolValue
