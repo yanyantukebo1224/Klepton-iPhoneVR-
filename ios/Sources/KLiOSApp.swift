@@ -1071,6 +1071,25 @@ private struct KLiOSRuntimeDisplay: View {
         .onDisappear { KLiOSRuntimeStopGuest() }
     }
 }
+// MTKView's default auto-resize can briefly report a point-sized drawable
+// during the first landscape layout. The compositor consumes CAMetalLayer
+// dimensions in physical pixels, so pin the drawable to bounds × display scale
+// after every layout pass rather than assuming a fixed iPhone resolution.
+private final class KLiOSRuntimeMTKView: MTKView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = window?.screen.scale ?? traitCollection.displayScale
+        guard bounds.width > 0, bounds.height > 0, scale > 0 else { return }
+        let pixelSize = CGSize(
+            width: floor(bounds.width * scale),
+            height: floor(bounds.height * scale)
+        )
+        if drawableSize != pixelSize {
+            drawableSize = pixelSize
+        }
+    }
+}
+
 private struct KLiOSMetalPreview: UIViewRepresentable {
     var onRendererReady: ((KLiOSSBSRenderer) -> Void)? = nil
     var onThreeFingerTap: (() -> Void)? = nil
@@ -1078,7 +1097,7 @@ private struct KLiOSMetalPreview: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        let view = KLiOSRuntimeMTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         view.backgroundColor = .black
         view.autoResizeDrawable = true
         view.framebufferOnly = true
