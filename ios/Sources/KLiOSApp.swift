@@ -428,6 +428,7 @@ struct KLiOSRootView: View {
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
 
                     questCraftStorageCard
+                    launchGuideCard
                 }
                 .padding(.horizontal, wide ? 28 : 16)
                 .padding(.vertical, 22)
@@ -458,6 +459,16 @@ struct KLiOSRootView: View {
             Text(questCraft.status)
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
+            Text("QuestCraft is the first Java Edition target. The Android APK is not launchable yet: the iOS JRE/JNI/LWJGL host and Vivecraft XR bridge must be built first.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button {
+                showImporter = true
+                selectedTab = 1
+            } label: {
+                Label("Import QuestCraft / Minecraft package", systemImage: "square.and.arrow.down")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(KLiOSPrimaryButton())
             Button {
                 do {
                     _ = try questCraft.prepare()
@@ -465,14 +476,53 @@ struct KLiOSRootView: View {
                     runtimeMessage = error.localizedDescription
                 }
             } label: {
-                Label("Prepare QuestCraft storage", systemImage: "folder.badge.plus")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                Label("Prepare QuestCraft data folder", systemImage: "folder.badge.plus")
+                    .frame(maxWidth: .infinity, minHeight: 42)
             }
             .buttonStyle(KLiOSSecondaryButton())
         }
         .padding(16)
         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.cyan.opacity(0.12), lineWidth: 1))
+    }
+
+    private var launchGuideCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("How to start a game", systemImage: "play.rectangle")
+                .font(.headline)
+            HStack(alignment: .top, spacing: 10) {
+                Text("1").font(.caption.bold()).foregroundStyle(.cyan)
+                    .frame(width: 24, height: 24).background(.cyan.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Import the package").font(.subheadline.weight(.semibold))
+                    Text("Library → + → select APK, APKS, XAPK, AAB, OBB or ZIP. Imported packages are inspected and stored.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                Text("2").font(.caption.bold()).foregroundStyle(.cyan)
+                    .frame(width: 24, height: 24).background(.cyan.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Check runtime compatibility").font(.subheadline.weight(.semibold))
+                    Text("System → Run diagnostics. A profile alone is not enough; the matching iOS guest framework must be embedded in this app build.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                Text("3").font(.caption.bold()).foregroundStyle(.cyan)
+                    .frame(width: 24, height: 24).background(.cyan.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Launch when READY").font(.subheadline.weight(.semibold))
+                    Text("Home → Launch, then Exit VR to return. If diagnostics say no guest payload, the game cannot start yet.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Text("Important: generic APK import is supported as package inspection and data storage. It does not turn arbitrary Android apps into iOS games.")
+                .font(.caption.weight(.medium)).foregroundStyle(.orange)
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var homeHeroCard: some View {
