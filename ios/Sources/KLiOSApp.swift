@@ -450,8 +450,8 @@ struct KLiOSRootView: View {
                     .frame(width: 44, height: 44)
                     .background(.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("QuestCraft · iOS port").font(.headline)
-                    Text("Minecraft Java runtime foundation").font(.caption).foregroundStyle(.secondary)
+                    Text("Minecraft Java + Vivecraft").font(.headline)
+                    Text("Amethyst JRE · Klepton OpenXR").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: questCraft.status == "Storage ready" ? "checkmark.circle.fill" : "externaldrive")
@@ -460,7 +460,7 @@ struct KLiOSRootView: View {
             Text(questCraft.status)
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
-            Text("QuestCraft is the first Java Edition target. The Android APK is not launchable yet: the iOS JRE/JNI/LWJGL host and Vivecraft XR bridge must be built first.")
+            Text("Target path: Amethyst's iOS Java/LWJGL runtime + Minecraft Java + Vivecraft, connected to Klepton OpenXR. The QuestCraft Android APK itself is not an iOS launcher and cannot be launched directly.")
                 .font(.caption).foregroundStyle(.secondary)
             Button {
                 showImporter = true
