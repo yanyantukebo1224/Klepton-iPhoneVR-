@@ -51,7 +51,7 @@ with open(path, "w") as f:
         "apk": apk, "platform": "ios", "minimumOS": "17.0",
         "libraries": []
     }, f, indent=2)
-    f.write("\\n")
+    f.write("\n")
 PY
   echo "[ios-guest] no guest supplied; emitted an empty manifest (Boot remains disabled)"
   exit 0
