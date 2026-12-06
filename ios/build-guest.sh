@@ -36,8 +36,24 @@ if [[ -z "$SOURCE" && -n "${KLEPTON_APK:-}" ]]; then
 fi
 
 if [[ -z "$SOURCE" ]]; then
-  echo "!! no guest supplied. Set KLEPTON_APK or KLEPTON_GUEST_DIR; refusing to create an empty runtime payload." >&2
-  exit 2
+  # A host-only/UI CI build is valid, but it must be explicitly represented as
+  # an empty manifest so the app disables Boot instead of guessing that a guest
+  # exists. Release/game builds should supply KLEPTON_APK or KLEPTON_GUEST_DIR.
+  rm -rf "$OUT"
+  mkdir -p "$OUT"
+  python3 - "$MANIFEST" "$TARGET" "$ENTRY" "$KIND" "$TREE" "$APK" <<'PY'
+import json, sys
+path, target, entry, kind, tree, apk = sys.argv[1:]
+with open(path, "w") as f:
+    json.dump({
+        "target": target, "entry": entry, "kind": kind, "tree": tree,
+        "apk": apk, "platform": "ios", "minimumOS": "17.0",
+        "libraries": []
+    }, f, indent=2)
+    f.write("\\n")
+PY
+  echo "[ios-guest] no guest supplied; emitted an empty manifest (Boot remains disabled)"
+  exit 0
 fi
 
 if [[ -d "$SOURCE/lib/arm64-v8a" ]]; then
