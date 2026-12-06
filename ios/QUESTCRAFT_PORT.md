@@ -40,8 +40,9 @@ Use Minecraft Java Edition + a matching **Vivecraft** build as the first VR game
 - Select a Minecraft version supported by both the selected Amethyst JRE and a matching Vivecraft release.
 - Install the user's own Minecraft game files through the normal launcher/account flow.
 - Install the matching Vivecraft mod into that profile.
-- Patch Vivecraft's OpenXR provider/loader boundary to resolve against Klepton's OpenXR runtime and iOS host bridge.
-- Keep Vivecraft's Java-side action/input model; map head pose, hand pose, grip/trigger, buttons and haptics from Klepton's ARKit/Vision/GameController input providers.
+- Prefer the QuestCraft/Vivecraft fork's OpenXR provider as the first integration target, then replace its Android OpenXR loader/native calls with Klepton's iOS OpenXR loader and host bridge.
+- Do not assume the stock Vivecraft mod is a drop-in OpenXR client: the official Vivecraft setup is documented around SteamVR/OpenVR. If using stock Vivecraft instead of the QuestCraft fork, an OpenVR compatibility shim or a provider port is required.
+- Keep the Java-side VR action model; map head pose, hand pose, grip/trigger, buttons and haptics from Klepton's ARKit/Vision/GameController input providers.
 - Keep rendering on the Amethyst-compatible LWJGL/Metal translation path initially. Do not assume Quest OpenXR Android binaries or Unity OVRPlugin binaries can be reused on iOS.
 
 ### Integration stages
