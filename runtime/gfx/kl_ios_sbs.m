@@ -125,7 +125,7 @@ int kl_ios_sbs_start(void *metal_layer) {
     g_last_frame = 0;
     g_started = 1;
     fprintf(stderr, "  [ios-sbs] stereo compositor ready on %s; two eye viewports, "
-                    "aspect-preserving letterbox\n", g_dev.name.UTF8String);
+                    "aspect-correct center crop\n", g_dev.name.UTF8String);
     return 1;
 }
 
@@ -195,15 +195,28 @@ int kl_ios_sbs_present(int pixel_width, int pixel_height) {
         }
         if (source_w <= 0 || source_h <= 0) continue;
 
-        // Each eye owns exactly half the drawable. Fit, never stretch: the
-        // phone's landscape aspect is not the guest's per-eye render aspect.
-        double scale = fmin(half_width / source_w, (double)pixel_height / source_h);
-        double draw_w = source_w * scale;
-        double draw_h = source_h * scale;
-        double x = (double)eye * half_width + (half_width - draw_w) * 0.5;
-        double y = ((double)pixel_height - draw_h) * 0.5;
+        // Fill the complete per-eye panel without distorting the image.
+        // When the phone eye-panel aspect differs from the guest render aspect,
+        // crop the center of the source UV rectangle instead of letterboxing.
+        const double target_aspect = half_width / (double)pixel_height;
+        const double source_aspect = source_w / source_h;
+        if (source_aspect > target_aspect) {
+            const float crop = (float)(target_aspect / source_aspect);
+            const float old_width = uv_rect[2];
+            uv_rect[0] += old_width * (1.0f - crop) * 0.5f;
+            uv_rect[2] = old_width * crop;
+        } else if (source_aspect < target_aspect) {
+            const float crop = (float)(source_aspect / target_aspect);
+            const float old_height = uv_rect[3];
+            uv_rect[1] += old_height * (1.0f - crop) * 0.5f;
+            uv_rect[3] = old_height * crop;
+        }
 
-        MTLViewport viewport = { x, y, draw_w, draw_h, 0.0, 1.0 };
+        // A fixed half-screen viewport keeps both eyes the same physical size.
+        MTLViewport viewport = {
+            (double)eye * half_width, 0.0, half_width,
+            (double)pixel_height, 0.0, 1.0
+        };
         [encoder setViewport:viewport];
         struct {
             uint32_t slice;
