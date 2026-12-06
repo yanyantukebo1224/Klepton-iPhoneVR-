@@ -83,7 +83,7 @@ private final class KLiOSLibrary: ObservableObject {
                 try fm.copyItem(at: source, to: stored)
 
                 var extracted = 0
-                if ext == "apk" || ext == "zip",
+                if ["apk", "zip", "apks", "xapk", "aab"].contains(ext),
                    let archive = Archive(url: stored, accessMode: .read) {
                     let payload = folder.appendingPathComponent("payload", isDirectory: true)
                     try fm.createDirectory(at: payload, withIntermediateDirectories: true)
@@ -95,7 +95,7 @@ private final class KLiOSLibrary: ObservableObject {
                         let isAPKPayload = ext == "apk"
                             ? (normalized.hasPrefix("assets/") || normalized.hasPrefix("lib/") ||
                                normalized == "AndroidManifest.xml" || normalized == "resources.arsc" ||
-                               normalized.range(of: #"^classes([0-9]*)?\\.dex$"#, options: .regularExpression) != nil)
+                               normalized.range(of: #"^classes([0-9]*)?\.dex$"#, options: .regularExpression) != nil)
                             : true
                         guard isAPKPayload else { continue }
                         let destination = payload.appendingPathComponent(normalized).standardizedFileURL
