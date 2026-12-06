@@ -23,11 +23,13 @@ Do not try to execute the QuestCraft Android APK as the Java runtime. The more d
 
 ### Runtime base
 
-Use [AngelAuraMC/Amethyst-iOS](https://github.com/AngelAuraMC/Amethyst-iOS) as the reference/base for:
+Use [AngelAuraMC/Amethyst-iOS](https://github.com/AngelAuraMC/Amethyst-iOS) as the primary reference/base for:
 - iOS-native Java launcher and game-version installation flow.
-- iOS-built Azul Zulu JREs (the repository currently packages Java 8, 17, 21 and 25 runtimes).
+- iOS-built Azul Zulu JREs (its Makefile defines Java 8, 17, 21 and 25 runtime packaging).
 - LWJGL compatibility classes and the native OpenGL/Metal translation stack.
 - Minecraft libraries/assets/classpath construction and account flow.
+
+**Upstream validation warning:** the inspected `main` revision was `f98c4133c72d39e06ceac42b57cc4477c52105fc`; its commit message explicitly says that revision will fail to build. Therefore, do not blindly pin that revision as a working dependency. First identify and build a known-good revision in macOS CI, then pin it in Klepton. Amethyst is an established iOS Minecraft implementation/reference, but its current upstream HEAD is not proof of a green build.
 
 The current upstream repository is GPL-3.0. Before copying or linking code, preserve its license and notices and check the licenses of each bundled dependency. Prefer a pinned source dependency/build artifact over copying arbitrary files into Klepton.
 
