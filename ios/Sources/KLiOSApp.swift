@@ -1,6 +1,7 @@
 import Combine
 import SwiftUI
 import MetalKit
+import QuartzCore
 import UniformTypeIdentifiers
 import ZIPFoundation
 
