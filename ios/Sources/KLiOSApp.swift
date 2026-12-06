@@ -359,7 +359,7 @@ struct KLiOSRootView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     if wide {
-                        HStack(alignment: .stretch, spacing: 18) {
+                        HStack(alignment: .top, spacing: 18) {
                             homeHeroCard
                                 .frame(maxWidth: .infinity)
                             runtimeStatusCard
