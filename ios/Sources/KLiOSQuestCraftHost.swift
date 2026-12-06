@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// iOS-owned storage and download boundary for the QuestCraft/Pojlib port.
 /// This deliberately contains no Android Context, Activity, or dlopen calls.
